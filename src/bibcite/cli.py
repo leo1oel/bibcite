@@ -21,7 +21,7 @@ from .resolve import (
     guess_entry_type,
     resolve,
 )
-from .sources import find_published
+from .sources import find_published, is_trusted, unverified_note
 from .venues import canonicalize
 
 # Exit codes (part of the agent-facing contract):
@@ -93,6 +93,8 @@ def cmd_get(args) -> int:
     }
     if not res.published:
         payload["published_check"] = res.check
+    if res.needs_review:
+        payload["needs_review"] = res.needs_review
     _emit(payload, args.json)
     return 0
 
@@ -285,6 +287,8 @@ def cmd_add(args) -> int:
             # "incomplete" = the check ran while core sources were down; the
             # paper may well be published — retry later.
             result["published_check"] = res.check
+        if res.needs_review:
+            result["needs_review"] = res.needs_review
         if warning:
             result["warning"] = warning
         results.append(result)
@@ -357,6 +361,19 @@ def _upgrade_entries(
             )
             report.append(
                 {"key": entry["ID"], "title": title, "matched": False, "reason": reason}
+            )
+            continue
+        if not is_trusted(match):
+            # Year and venue from an aggregator are not written; the entry
+            # stays as it is and the user decides.
+            report.append(
+                {
+                    "key": entry["ID"],
+                    "title": title,
+                    "matched": False,
+                    "reason": "unverified_source",
+                    "needs_review": unverified_note(match),
+                }
             )
             continue
         canonical = canonicalize(match.venue, match.year or entry.get("year"))

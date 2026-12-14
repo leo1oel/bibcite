@@ -63,6 +63,10 @@ Treat `sources_unavailable` as temporary because rate limits or outages prevente
 A preprint result may include `published_check`.
 Treat `complete` as a trustworthy publication check and `incomplete` as a reason to retry later.
 
+A result may include `needs_review`: the only source of the published year and venue was Semantic Scholar or OpenAlex, which are not trusted for them.
+Tell the user to check the venue and year before citing, and do not write them yourself.
+An upgrade reports the same case as `unverified_source` and leaves the entry unchanged.
+
 An entry that is intentionally preprint-only can use `pubstate = {preprint}` to mute future `check` and `upgrade` warnings.
 Submit the complete updated entry through `--bibtex` and target its existing key rather than editing the file directly.
 

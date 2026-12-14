@@ -22,11 +22,17 @@ from .sources import (
     Match,
     acl_anthology_by_doi,
     arxiv_metadata,
+    biorxiv_published_doi,
+    doi_org_by_doi,
+    jmlr_number_pages,
     crossref_by_doi,
     PageUnreadable,
     WebPage,
     fetch_web_page,
+    BIORXIV_DOI,
     find_published,
+    is_trusted,
+    unverified_note,
 )
 from .venues import canonicalize
 
@@ -44,6 +50,10 @@ ARXIV_NEW = re.compile(r"^(?:arxiv:)?(\d{4}\.\d{4,5})(v\d+)?$", re.I)
 ARXIV_OLD = re.compile(r"^(?:arxiv:)?([a-z-]+(?:\.[A-Z]{2})?/\d{7})(v\d+)?$", re.I)
 ARXIV_URL = re.compile(
     r"arxiv\.org/(?:abs|pdf|html)/(\d{4}\.\d{4,5}|[a-z-]+(?:\.[A-Z]{2})?/\d{7})",
+    re.I,
+)
+BIORXIV_URL = re.compile(
+    r"(?:bio|med)rxiv\.org/content/(?:early/\d{4}/\d{2}/\d{2}/)?(10\.1101/[\d.]+?)(?:v\d+)?(?:\.full|\.abstract|\.pdf)?(?:[/?#]|$)",
     re.I,
 )
 DOI_URL = re.compile(r"doi\.org/(10\.\S+)", re.I)
@@ -69,6 +79,9 @@ def classify(query: str) -> tuple[str, str]:
     m = ARXIV_NEW.match(q) or ARXIV_OLD.match(q)
     if m:
         return "arxiv", m.group(1)
+    m = BIORXIV_URL.search(q)
+    if m:
+        return "doi", m.group(1)
     m = DOI_URL.search(q)
     if m:
         doi = m.group(1)
@@ -100,6 +113,9 @@ class Resolved:
     # "incomplete" — core sources were rate-limited/down; retry later before
     #                believing the preprint status
     check: str = "complete"
+    # Non-empty when a published version was found only on an untrusted
+    # source (Semantic Scholar, OpenAlex): the user must verify year and venue.
+    needs_review: str = ""
 
     @property
     def bibtex(self) -> str:
@@ -169,8 +185,33 @@ def _entry_from_match(match: Match, meta: ArxivMeta | None) -> dict:
         venue_str = raw_venue
         _log(f"[venues] no canonical mapping for '{raw_venue}' (kept as-is)")
 
+    if canonical and canonical.macro == "JMLR":
+        _apply_jmlr_pages(entry, match.url)
+
     entry["__venue"] = venue_str
     return entry
+
+
+JMLR_ARTICLE_PAGES = re.compile(r"^(\d+):(\d+)\s*[-–]+\s*\1:(\d+)$")
+
+
+def _apply_jmlr_pages(entry: dict, url: str) -> None:
+    """JMLR numbers its papers, not its pages: write number = 140,
+    pages = 1--67 as jmlr.org's .bib does, never DBLP's "140:1--140:67"."""
+    try:
+        found = jmlr_number_pages(url, entry.get("title", "")) if url else None
+    except Exception as e:
+        _log(f"[jmlr] could not read jmlr.org's BibTeX ({e}); using the record as is")
+        found = None
+    if found:
+        entry["number"], entry["pages"] = found
+        _log(f"[jmlr] number/pages from jmlr.org: {found[0]} / {found[1]}")
+        return
+    # Offline, the article-number form still carries the same two facts.
+    m = JMLR_ARTICLE_PAGES.match(entry.get("pages", "").strip())
+    if m and not entry.get("number"):
+        entry["number"] = m.group(1)
+        entry["pages"] = f"{m.group(2)}--{m.group(3)}"
 
 
 def _finalize(entry: dict, meta: ArxivMeta | None) -> dict:
@@ -233,6 +274,39 @@ def _web_entry(page: WebPage) -> dict:
     return entry
 
 
+def _from_match(
+    match: Match, meta: ArxivMeta | None, require_published: bool
+) -> Resolved:
+    """Build the result for a verified-by-title match, trusting its year and
+    venue only when the source is authoritative.
+
+    An untrusted match on a paper with an arXiv record is written as the
+    preprint, flagged for review. Callers that demanded a published version
+    (require_published) or papers with no arXiv record get the published
+    entry, still flagged, since there is nothing better to write.
+    """
+    if is_trusted(match):
+        entry = _entry_from_match(match, meta)
+        venue = entry.pop("__venue", match.venue)
+        return Resolved(_finalize(entry, meta), match.source, venue, True)
+    note = unverified_note(match)
+    _log(f"[bibcite] {note}")
+    if meta and not require_published:
+        return Resolved(
+            _finalize(_arxiv_only_entry(meta), meta),
+            "arxiv",
+            "",
+            False,
+            "incomplete",
+            needs_review=note,
+        )
+    entry = _entry_from_match(match, meta)
+    venue = entry.pop("__venue", match.venue)
+    return Resolved(
+        _finalize(entry, meta), match.source, venue, True, needs_review=note
+    )
+
+
 def resolve(query: str, require_published: bool = False) -> Resolved:
     kind, value = classify(query)
     _log(f"[bibcite] query understood as {kind}: {value}")
@@ -263,9 +337,7 @@ def resolve(query: str, require_published: bool = False) -> Resolved:
         hint = first_author_last_name(meta.authors[0]) if meta.authors else ""
         match, status = find_published(meta.title, meta.year, meta.arxiv_id, hint)
         if match:
-            entry = _entry_from_match(match, meta)
-            venue = entry.pop("__venue", match.venue)
-            return Resolved(_finalize(entry, meta), match.source, venue, True)
+            return _from_match(match, meta, require_published)
         if require_published:
             if status == "unavailable":
                 raise SourcesUnavailable(
@@ -294,6 +366,15 @@ def resolve(query: str, require_published: bool = False) -> Resolved:
         return Resolved(_finalize(_web_entry(page), None), "webpage", page.site, False)
 
     if kind == "doi":
+        if BIORXIV_DOI.match(value):
+            try:
+                published = biorxiv_published_doi(value)
+            except Exception as e:
+                _log(f"[biorxiv] could not check for a published version ({e})")
+                published = ""
+            if published:
+                _log(f"[biorxiv] {value} was published as {published}")
+                value = published
         match = None
         try:
             match = acl_anthology_by_doi(value)
@@ -302,7 +383,13 @@ def resolve(query: str, require_published: bool = False) -> Resolved:
         if match is None or not match.title:
             match = crossref_by_doi(value)
         if not match or not match.title:
-            raise NotFound(f"DOI not found on CrossRef: {value}")
+            try:
+                match = doi_org_by_doi(value)
+            except Exception as e:
+                _log(f"[doi.org] unavailable ({e})")
+                match = None
+        if not match or not match.title:
+            raise NotFound(f"DOI not found on Crossref or doi.org: {value}")
         entry = _entry_from_match(match, None)
         venue = entry.pop("__venue", match.venue)
         return Resolved(_finalize(entry, None), match.source, venue, True)
@@ -325,9 +412,7 @@ def resolve(query: str, require_published: bool = False) -> Resolved:
         hint,
     )
     if match:
-        entry = _entry_from_match(match, meta)
-        venue = entry.pop("__venue", match.venue)
-        return Resolved(_finalize(entry, meta), match.source, venue, True)
+        return _from_match(match, meta, require_published)
     if meta and meta.arxiv_id:
         if require_published:
             raise NotFound(f"Only an arXiv preprint was found for: {value}")
