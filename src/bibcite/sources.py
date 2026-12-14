@@ -257,6 +257,26 @@ class ArxivMeta:
     doi: str = ""
 
 
+# Sources whose year and venue may be written into an entry. Semantic Scholar
+# and OpenAlex are aggregators: observed answering with a wrong year (T5 as
+# JMLR 2019) and mangled author names, so their matches are only a hint that a
+# human must confirm.
+TRUSTED_SOURCES = frozenset({"dblp", "crossref", "acl-anthology", "doi.org", "jmlr"})
+
+
+def is_trusted(match: "Match") -> bool:
+    return match.source in TRUSTED_SOURCES
+
+
+def unverified_note(match: "Match") -> str:
+    where = ", ".join(x for x in (match.venue, match.year) if x)
+    return (
+        f"{match.source} reports {where or 'a published version'}, but "
+        "only DBLP, Crossref or official records are trusted for year and "
+        "venue; check it before citing"
+    )
+
+
 def _is_published_venue(venue: str) -> bool:
     return bool(venue) and not PREPRINT_VENUES.search(venue)
 
@@ -998,6 +1018,125 @@ def crossref_by_doi(doi: str) -> Match | None:
             doi=doi,
             bibtex=bibtex,
         )
+
+
+# ---------------------------------------------------------------------------
+# DOIs Crossref does not have (DataCite: Zenodo, figshare, ...), via doi.org
+# ---------------------------------------------------------------------------
+
+
+def doi_org_by_doi(doi: str) -> Match | None:
+    """The registration agency's own BibTeX, fetched through doi.org content
+    negotiation. Crossref 404s for DOIs minted elsewhere (PaperMemory 1.2
+    resolves those through doi.org the same way)."""
+    from .bibfile import parse_bibtex_entry
+
+    with _client() as c:
+        r = _get(
+            c,
+            f"https://doi.org/{doi}",
+            headers={"Accept": "application/x-bibtex"},
+        )
+    if r.status_code == 404:
+        return None
+    r.raise_for_status()
+    try:
+        entry = parse_bibtex_entry(r.text)
+    except ValueError:
+        return None
+    entry = {k: " ".join(str(v).split()) for k, v in entry.items()}
+    if not entry.get("title"):
+        return None
+    # doi.org answers for the DOI we sent; refuse a record naming another.
+    if entry.get("doi") and entry["doi"].lower() != doi.lower():
+        return None
+    venue = (
+        entry.get("journal")
+        or entry.get("booktitle")
+        or entry.get("publisher")
+        or ""
+    )
+    return Match(
+        source="doi.org",
+        venue=venue,
+        title=clean_title(entry["title"]),
+        year=entry.get("year", ""),
+        authors=[
+            a.strip().strip("{}") for a in entry.get("author", "").split(" and ") if a.strip()
+        ],
+        doi=doi,
+        bibtex=r.text,
+        url=entry.get("url", ""),
+    )
+
+
+# ---------------------------------------------------------------------------
+# bioRxiv / medRxiv preprint -> published DOI
+# ---------------------------------------------------------------------------
+
+BIORXIV_DOI = re.compile(r"^10\.1101/", re.I)
+
+
+def biorxiv_published_doi(doi: str) -> str:
+    """DOI of the journal version of a bioRxiv/medRxiv preprint, or ''.
+
+    The details API lists every version of the preprint; the newest carries
+    `published` once a journal version exists ("NA" before that).
+    """
+    with _client() as c:
+        for server in ("biorxiv", "medrxiv"):
+            r = _get(c, f"https://api.biorxiv.org/details/{server}/{doi}")
+            if r.status_code != 200:
+                continue
+            try:
+                collection = r.json().get("collection") or []
+            except ValueError:
+                continue
+            if not collection:
+                continue
+            published = str(collection[-1].get("published") or "").strip()
+            if published and published.upper() != "NA" and not BIORXIV_DOI.match(published):
+                return published
+            return ""
+    return ""
+
+
+# ---------------------------------------------------------------------------
+# JMLR: number and pages from jmlr.org's own .bib
+# ---------------------------------------------------------------------------
+
+JMLR_PAPER = re.compile(
+    r"^https?://(?:www\.)?jmlr\.org/papers/(v\d+/[\w.-]+?)(?:\.html|\.pdf|\.bib)?/?$",
+    re.I,
+)
+
+
+def jmlr_number_pages(url: str, title: str) -> tuple[str, str] | None:
+    """(number, pages) from the .bib JMLR publishes for its paper at ``url``.
+
+    DBLP writes JMLR pagination as "140:1--140:67" with no issue number;
+    JMLR's own record has number = 140 and pages = 1--67. None when the URL is
+    not a JMLR paper, or the record is for a different title.
+    """
+    from .bibfile import parse_bibtex_entry
+
+    m = JMLR_PAPER.match(url.strip())
+    if not m:
+        return None
+    with _client() as c:
+        r = _get(c, f"https://jmlr.org/papers/{m.group(1)}.bib")
+    if r.status_code != 200:
+        return None
+    try:
+        entry = parse_bibtex_entry(r.text)
+    except ValueError:
+        return None
+    if norm_title(entry.get("title", "")) != norm_title(title):
+        return None
+    number, pages = entry.get("number", "").strip(), entry.get("pages", "").strip()
+    if not number or not pages:
+        return None
+    return number, pages
 
 
 # ---------------------------------------------------------------------------

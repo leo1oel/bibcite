@@ -149,6 +149,11 @@ For arXiv IDs and titles, `bibcite` collects paper metadata and checks publicati
 Google Scholar scraping is excluded so CAPTCHA challenges cannot delay publication lookup.
 A published match must have the same normalized title or pass a guarded title-drift check, have a plausible publication year, and name a non-preprint venue.
 A DOI resolves through Crossref, except ACL Anthology DOIs (`10.18653/v1/...`), which use the Anthology's own BibTeX export because Crossref's copy drops given names; Crossref is the fallback when the Anthology cannot answer.
+A DOI that Crossref does not know, such as a Zenodo or figshare DOI, resolves through doi.org's own BibTeX.
+A bioRxiv or medRxiv DOI or URL resolves to the journal version when bioRxiv lists one.
+Year and venue are written only from DBLP, Crossref, the ACL Anthology, or doi.org.
+When only Semantic Scholar or OpenAlex reports a published version, `get` and `add` write the arXiv preprint and add `needs_review` to the JSON, and `upgrade` leaves the entry alone and reports `unverified_source`.
+JMLR articles take `number` and `pages` from jmlr.org's own BibTeX (`number = {140}`, `pages = {1--67}`) instead of DBLP's `140:1--140:67`.
 Workshop venues, including workshop tracks such as ICLR's, are never canonicalized to the main conference.
 
 DBLP requests are single-attempt, with short connection/read timeouts and a shared four-second scheduling budget for exact and title-drift lookup.
