@@ -200,6 +200,9 @@ Check what would be upgraded without writing the file:
 bibcite upgrade references.bib --dry-run
 ```
 
+Web pages, reports, books, and theses are not treated as preprints unless they name one, such as an arXiv or bioRxiv identifier or link, so `check` and `upgrade` pass over them.
+An entry with no journal, booktitle, or link and none of those types still counts, since it may be a paper typed in without its venue.
+
 Mark a confirmed preprint-only entry with `pubstate = {preprint}` if you want `check` and `upgrade` to leave it alone.
 
 ## How resolution works

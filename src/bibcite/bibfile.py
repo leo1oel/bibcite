@@ -5,6 +5,7 @@ import shutil
 import subprocess
 import sys
 from pathlib import Path
+from urllib.parse import urlsplit
 
 import bibtexparser
 from bibtexparser.bibdatabase import BibDatabase
@@ -72,6 +73,15 @@ MONTH_STRINGS = {
 
 ARXIV_ID_RE = re.compile(r"(\d{4}\.\d{4,5})(v\d+)?")
 
+_LINK_RE = re.compile(r"(?:\\url\{|https?://|www\.)[^\s{}]+\}?")
+_PREPRINT_HOSTS = ("arxiv.org", "biorxiv.org", "medrxiv.org", "chemrxiv.org", "ssrn.com")
+# arXiv, bioRxiv and medRxiv, SSRN, ChemRxiv.
+_PREPRINT_DOIS = ("10.48550/", "10.1101/", "10.2139/ssrn", "10.26434/")
+_UNPUBLISHABLE_TYPES = {
+    "book", "booklet", "electronic", "manual", "mastersthesis", "online",
+    "phdthesis", "report", "techreport", "www",
+}
+
 
 def _log(msg: str):
     print(msg, file=sys.stderr)
@@ -124,18 +134,64 @@ def entry_arxiv_id(entry: dict) -> str:
     return ""
 
 
-def is_preprint(entry: dict) -> bool:
-    """Preprint = the venue fields say arXiv/preprint, or there is no venue.
+def has_published_venue(entry: dict) -> bool:
+    """A journal or booktitle that is not itself a preprint server.
 
-    eprint/archiveprefix/url fields do NOT count: published entries keep
-    their arXiv pointers.
+    howpublished is free text, so it can only disqualify a venue, never be one.
     """
+    if _names_preprint(entry):
+        return False
+    return bool(entry.get("journal") or entry.get("booktitle"))
+
+
+def is_preprint(entry: dict) -> bool:
+    """Whether ``check`` and ``upgrade`` should look for a published version.
+
+    Narrower than ``not has_published_venue``: a web page, report, book or
+    thesis has no journal to wait for. It counts only when something names a
+    preprint. An entry with neither a venue, a link nor such a type still
+    counts, since it may be a paper typed in without its venue.
+    """
+    if _names_preprint(entry):
+        return True
+    if has_published_venue(entry):
+        return False
+    # entry_arxiv_id reads any url that merely mentions arxiv, such as a blog
+    # post about it, so links are judged by their host instead.
+    pointers = {k: _LINK_RE.sub("", str(v)) for k, v in entry.items() if k != "url"}
+    doi = str(entry.get("doi", "")).lower()
+    links = _links(entry)
+    if (
+        entry_arxiv_id(pointers)
+        or str(entry.get("archiveprefix", entry.get("eprinttype", ""))).lower() == "arxiv"
+        or doi.startswith(_PREPRINT_DOIS)
+        or any(_on_preprint_server(link) for link in links)
+    ):
+        return True
+    return not links and str(entry.get("ENTRYTYPE", "")).lower() not in _UNPUBLISHABLE_TYPES
+
+
+def _names_preprint(entry: dict) -> bool:
     venue = " ".join(
         str(entry.get(f, "")) for f in ("journal", "booktitle", "howpublished")
-    ).lower()
-    if "arxiv" in venue or "preprint" in venue or "corr" in venue.split():
-        return True
-    return not entry.get("journal") and not entry.get("booktitle")
+    )
+    venue = _LINK_RE.sub("", venue).lower()
+    return "arxiv" in venue or "preprint" in venue or "corr" in venue.split()
+
+
+def _links(entry: dict) -> list[str]:
+    url = str(entry.get("url", "")).strip()
+    text = " ".join(str(entry.get(f, "")) for f in ("howpublished", "note"))
+    return ([url] if url else []) + _LINK_RE.findall(text)
+
+
+def _on_preprint_server(link: str) -> bool:
+    address = link.removeprefix("\\url{").strip("{}")
+    try:
+        host = urlsplit(address if "//" in address else f"//{address}").hostname or ""
+    except ValueError:  # an unbalanced "[" in a hand-typed address
+        return False
+    return any(host == s or host.endswith(f".{s}") for s in _PREPRINT_HOSTS)
 
 
 def load_bib_file(path: Path) -> BibDatabase | None:
@@ -233,7 +289,7 @@ def upsert_entry(
         )
 
     if existing is not None:
-        upgrade = is_preprint(existing) and not is_preprint(entry)
+        upgrade = not has_published_venue(existing) and has_published_venue(entry)
         if replace or replace_key or upgrade:
             key = existing["ID"]
             existing.clear()
