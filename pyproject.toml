@@ -8,6 +8,7 @@ requires-python = ">=3.10"
 dependencies = [
     "bibtexparser>=1.4,<2",
     "httpx>=0.27",
+    "pypdf>=7,<8",
 ]
 keywords = ["bibtex", "arxiv", "citations", "dblp", "bibliography"]
 

@@ -1,0 +1,50 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<title>Atlas: Autoregressive View Synthesis from Reconstruction to Generation | World Labs</title><meta content="Atlas: Autoregressive View Synthesis from Reconstruction to Generation" property="og:title">
+<meta content="Atlas: Autoregressive View Synthesis from Reconstruction to Generation" name="twitter:title">
+</head><body><div><div class="max-xl:data-[site-header-state=hidden]:-translate-y-[var(--site-header-height)]"><nav class="h-[var(--site-header-height)]"><div><div><div><a href="/about">About</a><a href="/blog">Research &amp; Insights</a><a href="/atlas">Atlas</a><div><a href="/labs">Resources</a><div><div><a href="/labs/showcase">Community Showcase</a><a href="/labs#marble-labs-visualize">Case Studies</a><a href="/labs/learn">Learn</a></div></div></div><div><button type="button">Developers</button><div><div><a href="https://atlas.worldlabs.ai/developers">API</a><a href="https://sparkjs.dev/">Spark</a></div></div></div><a href="https://careers.amd.com/careers-home/jobs?keywords=Worldlabs&amp;sortBy=relevance&amp;page=1">Join Us</a></div><a href="https://atlas.worldlabs.ai">Build with Atlas</a></div></div></nav></div><main><article><div>
+<div><div><div class="title"><h1>Atlas: Autoregressive View Synthesis from Reconstruction to Generation</h1><p>Atlas is an autoregressive diffusion model that unifies generation and reconstruction through view synthesis.</p></div><div class="byline"><p class="meta"><span><a href="#team">Atlas Team</a>, World Labs</span><time datetime="2026-12-08">December 8, 2026</time></p><div><a rel="noopener" href="https://arxiv.org/pdf/2612.12474">Paper</a><a rel="noopener" href="https://arxiv.org/abs/2612.12474">arXiv</a><button id="base-ui-_R_1vg8qklubsnnb_" type="button">Code</button></div></div><div><p>About this post</p><p>In September we <a href="/blog/atlas">introduced Atlas</a>, our next-generation world model. In November we
+<a href="/atlas">released it</a> through our web apps and developer APIs. Atlas is an omni model, pretrained from scratch
+to generate and reconstruct any possible world from text, images, and video. Today we release a technical
+report that shows how it works under the hood.</p><p>World Labs is now a part of <a href="/blog/amd-announcement">AMD</a>, and together we are committed to building an open AI
+ecosystem with widely accessible open models. We plan to release the code and model weights in early 2027.</p></div><div><h2 id="abstract"><span>Abstract</span></h2><p>Reconstructing and generating 3D worlds are critical problems in computer vision and AI that share the
+requirement of producing consistent views of a world. Yet the community has studied reconstruction and
+generation as separate tasks. We argue that  …</p><p>Atlas is a diffusion model that operates on text, images, depth maps, and timestamps, producing one frame at a
+time conditioned on all prior frames, whether observed or generated. We introduce a novel camera encoding scheme
+and represent worlds as po …</p><p>On novel view synthesis benchmarks, Atlas beats previous methods in nearly every setting, from dense to sparse
+inputs. When post-trained on depth data, Atlas outperforms specialist models designed for 3D reconstruction.</p></div><div id="team"><p class="meta" id="team-title"><span>Atlas Team</span></p><dl><div class="meta"><dt><sup>†</sup>Project Leads</dt><dd><span>Keunhong Park,</span> <span>Justin Johnson,</span> <span>Ben Mildenhall</span></dd></div><div class="meta"><dt><sup>*</sup>Core Contributors</dt><dd><span>Panini Bhamidipati,</span> <span>Jason Bunk,</span> <span>Minhao Chen,</span> <span>Zeyi Chen,</span> <span>Jen-Hao Cheng,</span> <span>Karan Desai,</span> <span>Mohamed El Banani,</span> <span>Raghav Garg,</span> <span>Nikunj Gupta,</span> <span>Winnie Lin,</span> <span>Baqiao Liu,</span> <span>Bailey Miller,</span> <span>Eryn Qian,</span> <span>Katja Schwarz,</span> <span>Gowthami Somepalli,</span> <span>Chris Wendler,</span> <span>Chao-Yuan Wu,</span> <span>Chongjie Ye,</span> <span>Hao Zhang,</span> <span>Bingbing Zhuang</span></dd></div></dl></div><div><div><p>In <a rel="noopener" href="https://arxiv.org/abs/2407.01392" id="_R_2p6qklubsnnb_">diffusion forcing<span>, reference</span></a>, each output is noised independently and attends to all prior noisy blocks. This does not match inference, however, in which noisy outputs attend to clean prior blocks.
+We fix this mismatch with teacher forcing, in which a noisy copy of each block a …<a rel="noopener" href="https://arxiv.org/abs/1801.03924" id="_R_4p6qklubsnnb_">LPIPS<span>, reference</span></a> is .311, against .319 for
+diffusion forcing. A fully bidirectional upper bound
+has the lowest LPIPS (.280) but does not support KV-caching. Autoregressive models trade some absolute quality
+for extra flexibility.</p></div></div><div><div><p>We increase sequence length and resolution over several phases to 128 views at 1280×720, then distill for few-step
+inference with <a rel="noopener" href="https://arxiv.org/abs/2607.20368" id="_R_2heqklubsnnb_">self-gradient forcing<span>, reference</span></a>. Unless stated otherwise, results use the 14B model
+distilled to 8 steps with baked guidance.</p></div></div><div><div><p>Atlas conditions each view on its camera. Conditioning approaches often use raymaps (<a rel="noopener" href="https://arxiv.org/abs/2405.10314" id="_R_4hmqklubsnnb_">CAT3D<span>, reference</span></a>,
+<a rel="noopener" href="https://arxiv.org/abs/2503.14489" id="_R_8hmqklubsnnb_">SEVA<span>, reference</span></a>) or relative transforms between views (<a rel="noopener" href="https://arxiv.org/abs/2310.10375" id="_R_chmqklubsnnb_">GTA<span>, reference</span></a>, <a rel="noopener" href="https://arxiv.org/abs/2507.10496" id="_R_ghmqklubsnnb_">PRoPE<span>, reference</span></a>) to model
+the camera. But raymaps encode each ray in a global frame, so outputs depend on an
+arbitrary choice of frame. Relative methods avoid a global frame but use a transform per view, so they
+support only pinhole cameras.</p><p>We address both limitations with RICE (Rigid Invariant Camera Encoding). Each token  corresponds to an
+image patch with a pose  whose  points along the patch's ray  and whose
+ points along  where  points down the image. RICE transforms queries by  and keys by  so the attention score 
+between tokens  and  depends only on their relative pose and is <span>-invariant.</span> <a rel="noopener" href="https://arxiv.org/abs/2512.07237" id="_R_1opmqklubsnnb_">UCPE<span>, reference</span></a> uses a similar
+mechanism.</p></div></div><h2 id="citation"><span>Citation</span></h2><div><pre>@article{atlasteam2026atlas,
+  title   = {Atlas: Autoregressive View Synthesis from Reconstruction to Generation},
+  author  = {{Atlas Team} and Keunhong Park and Justin Johnson and Ben Mildenhall and
+             Panini Bhamidipati and Jason Bunk and Minhao Chen and Zeyi Chen and
+             Jen-Hao Cheng and Karan Desai and Mohamed El Banani and Raghav Garg and
+             Nikunj Gupta and Winnie Lin and Baqiao Liu and Bailey Miller and Eryn Qian and
+             Katja Schwarz and Gowthami Somepalli and Chris Wendler and Chao-Yuan Wu and
+             Chongjie Ye and Hao Zhang and Bingbing Zhuang and Daniel Chao and
+             Mukesh Hira and Yi Hua and Eunjae Kim and Neilson Koerner-Safrata and
+             Oscar Lorentzon and Anushka Sagar and Joned Sarwar and Madhumitha Sivaraj and
+             Vibhaa Sivaraman and Andreas Sundquist and Zach Teed and David Tian and
+             Jos van der Westhuizen and Yunhua Zhang and Yufeng Zhou and Martin Casado and
+             Bardienus Duisterhof and Sheldon Lewis and Alexander Mcneilly and
+             David Pantera and Li Fei-Fei},
+  journal = {arXiv preprint arXiv:2612.12474},
+  year    = {2026}
+}</pre><pre>@article{atlasteam2026atlas,
+  title   = {Atlas: Autoregressive View Synthesis from Reconstruction to Generation},
+  author  = {{Atlas Team} and Keunhong Park and Justin Johnson and Ben Mildenhall and Panini Bhamidipati and Jason Bunk and Minhao Chen and Zeyi Chen and Jen-Hao Cheng and Karan Desai and Mohamed El Banani and Raghav Garg and Nikunj Gupta and Winnie Lin and Baqiao Liu and Bailey Miller and Eryn Qian and Katja Schwarz and Gowthami Somepalli and Chris Wendler and Chao-Yuan Wu and Chongjie Ye and Hao Zhang and Bingbing Zhuang and Daniel Chao and Mukesh Hira and Yi Hua and Eunjae Kim and Neilson Koerner-Safrata and Oscar Lorentzon and Anushka Sagar and Joned Sarwar and Madhumitha Sivaraj and Vibhaa Sivaraman and Andreas Sundquist and Zach Teed and David Tian and Jos van der Westhuizen and Yunhua Zhang and Yufeng Zhou and Martin Casado and Bardienus Duisterhof and Sheldon Lewis and Alexander Mcneilly and David Pantera and Li Fei-Fei},
+  journal = {arXiv preprint arXiv:2612.12474},
+  year    = {2026}
+}</pre></div></div></div></div></article></main></div><section><footer><div id="footer"><div><h2 class="font-heading">Build the future  with Marble</h2><a href="/blog/atlas">Learn about Atlas</a></div><div><div><nav><a href="/about">About</a><a href="/blog">Research &amp; Insights</a><a href="/atlas">Atlas</a><a href="/labs">Resources</a><a href="https://atlas.worldlabs.ai/developers">API</a><a href="https://sparkjs.dev/">Spark</a><a href="https://careers.amd.com/careers-home/jobs?keywords=Worldlabs&amp;sortBy=relevance&amp;page=1">Join Us</a><a href="/terms-of-service">Terms of Service</a><a href="/privacy-policy">Privacy Policy</a><a href="/security">Security</a></nav></div></div></div><div><p>© 2026 WORLD LABS. All Rights Reserved. WORLD LABS™ is a trademark of its respective owner.</p></div></footer></section></body></html>

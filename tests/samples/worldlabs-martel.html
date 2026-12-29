@@ -1,0 +1,53 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<title>Martel: A Persistent 3D World Generator | World Labs</title><meta content="Martel: A Persistent 3D World Generator" property="og:title">
+<meta content="Martel: A Persistent 3D World Generator" name="twitter:title">
+</head><body><div><div class="max-xl:data-[site-header-state=hidden]:-translate-y-[var(--site-header-height)]"><nav class="h-[var(--site-header-height)]"><div><div><div><a href="/about">About</a><a href="/blog">Research &amp; Insights</a><a href="/atlas">Atlas</a><div><a href="/labs">Resources</a><div><div><a href="/labs/showcase">Community Showcase</a><a href="/labs#marble-labs-visualize">Case Studies</a><a href="/labs/learn">Learn</a></div></div></div><div><button type="button">Developers</button><div><div><a href="https://atlas.worldlabs.ai/developers">API</a><a href="https://sparkjs.dev/">Spark</a></div></div></div><a href="https://careers.amd.com/careers-home/jobs?keywords=Worldlabs&amp;sortBy=relevance&amp;page=1">Join Us</a></div><a href="https://atlas.worldlabs.ai">Build with Atlas</a></div></div></nav></div><main><section><div><div><p><span>December 21, 2026</span><span>Martel generates persistent 3D worlds from a single image and represents them as 3D Gaussian splats or textured meshes.</span></p></div><h1 class="font-heading">Martel: A Persistent 3D World Generator</h1></div></section><article><div><div><p><a href="#team">Martel Team</a>, World Labs</p><div><a rel="noopener noreferrer" href="https://arxiv.org/abs/2612.35454">Paper</a></div></div>
+<p>What if <a href="/blog/atlas">Atlas</a>, our world model, could generate worlds directly in 3D?
+Martel explores this question by adapting Atlas’s generative framework to produce explicit 3D geometry and appearance at real-world scale from a single image.</p>
+<p>Martel can lay out a single 10-meter block or an entire area at once.
+It then generates the world's appearance using 3D Gaussian splats
+or a triangle mesh with physically based rendering (PBR) materials.
+Every view is rendered from the same 3D scene, …</p>
+<p>Martel supports a range of tasks spanning world generation and editing:</p>
+<ul>
+<li><a href="#building-3d-worlds"><strong>Building 3D Worlds</strong></a>:
+Martel generates entire 3D scenes from input images or top-down maps
+including snowy villages, cities, desert temples, or entire furnished homes.
+You can walk through these scenes interactively in your browser.</li>
+<li><a href="#from-voxels-to-meshes"><strong>From Voxels to Meshes</strong></a>:
+Martel generates worlds as Gaussian splats or as triangle meshes with materials.
+Generated worlds can be opened and edited in standard 3D tools.</li>
+<li><a href="#editing-and-control"><strong>Editing and Control</strong></a>:
+Martel generates PBR materials, so its worlds can be relit.
+Generating from editable top-down maps gives precise control;
+and generated objects can be moved and edited in 3D.</li>
+</ul>
+<h2 id="views-vs-voxels"><span>Views vs. Voxels</span></h2>
+<p>Atlas uses <strong>views</strong> to represent worlds:
+it can generate new views of a world at any camera position.
+It can predict 3D point clouds or Gaussians from individual views,
+and builds 3D scenes by aggregating information across views.
+Covering a complex 3D scene down to th …</p>
+<p>Martel takes a different route and generates the world directly in 3D.
+It first builds the world's geometry on a 3D grid of small cubes called <strong>voxels</strong>,
+then generates the world's appearance on that geometry.</p>
+<p>The two approaches are complementary.
+Atlas is already a multimodal model that operates on text, images, and depth;
+Martel builds on the Atlas base model,
+finetuning it to additionally generate native 3D data.
+Martel thus benefits from the broad spat …</p>
+<figure><figcaption><p>A small scene built from four camera views, and the same scene generated
+directly in 3D, all at once.</p></figcaption><div><div><div><div>Views</div><div><div><span>Not seen by any camera</span></div></div></div><div><div>Voxels</div></div></div></div></figure>
+<p>Martel's geometry and appearance models are 14-billion-parameter diffusion transformers,
+starting from <a href="/blog/atlas">Atlas</a> weights.
+The <a rel="noopener noreferrer" href="https://arxiv.org/abs/2612.35454">technical report</a> describes each step in detail.</p>
+<div><a rel="noopener noreferrer" href="https://arxiv.org/pdf/2612.35454">Read the technical report</a></div>
+<div><pre><code>@article{martelteam2026martel,
+  title   = {Martel: A Persistent 3D World Generator},
+  author  = {{Martel Team} and Zixuan Huang and Shreya Sharma and Mandy Xia and
+             Paul Zhang and Jerry Chen and Nikunj Gupta and Eetu Martola and
+             Chongjie Ye and Li Fei-Fei and Justin Johnson},
+  journal = {arXiv preprint arXiv:2612.35454},
+  year    = {2026}
+}</code></pre><pre><code><span>@article{martelteam2026martel,</span><span>  title   = {Martel: A Persistent 3D World Generator},</span><span>  author  = {{Martel Team} and Zixuan Huang and Shreya Sharma and Mandy Xia and Paul Zhang and Jerry Chen and Nikunj Gupta and Eetu Martola and Chongjie Ye and Li Fei-Fei and Justin Johnson},</span><span>  journal = {arXiv preprint arXiv:2612.35454},</span><span>  year    = {2026}</span><span>}</span></code></pre></div></div></article></main></div><section><footer><div id="footer"><div><h2 class="font-heading">Build the future  with Marble</h2><a href="/blog/atlas">Learn about Atlas</a></div><div><div><nav><a href="/about">About</a><a href="/blog">Research &amp; Insights</a><a href="/atlas">Atlas</a><a href="/labs">Resources</a><a href="https://atlas.worldlabs.ai/developers">API</a><a href="https://sparkjs.dev/">Spark</a><a href="https://careers.amd.com/careers-home/jobs?keywords=Worldlabs&amp;sortBy=relevance&amp;page=1">Join Us</a><a href="/terms-of-service">Terms of Service</a><a href="/privacy-policy">Privacy Policy</a><a href="/security">Security</a></nav></div></div></div><div><p>© 2026 WORLD LABS. All Rights Reserved. WORLD LABS™ is a trademark of its respective owner.</p></div></footer></section></body></html>

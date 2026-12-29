@@ -1,0 +1,108 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <title>Scaling Laws That Extrapolate 300× past the Fit | Open Athena</title>
+  <link href="https://www.openathena.ai/blog/delphi/" rel="canonical">
+  <meta content="Open Athena" property="og:site_name">
+  <meta content="Scaling Laws That Extrapolate 300× past the Fit" property="og:title">
+  <meta content="Scaling Laws That Extrapolate 300× past the Fit" name="twitter:title">
+  <meta content="2026-05-11" property="article:published_time">
+  <meta content="Will Held" property="article:author">
+</head>
+<body class="page-blog-post">
+  <main>
+    <nav>
+      <div>
+        <div>
+          <div>
+            <div>
+              <a href="/projects/">Projects</a>
+              <a href="/blog/">Blog</a>
+              <a href="/about/">About</a>
+            </div>
+          </div>
+        </div>
+      </div>
+    </nav>
+<section class="blog-post">
+  <div class="blog-post-header">
+    <h1 class="project-detail-title">Scaling Laws That Extrapolate 300× past the Fit</h1>
+    <div class="blog-post-meta">
+      <span>May 11, 2026</span>
+      <span>·</span>
+      <span>Will Held</span>
+      <span>·</span>
+      <a href="/blog/?tag=Deep%20Dive#tags">DEEP DIVE</a>
+      <a href="/blog/?tag=Marin#tags">MARIN</a>
+    </div>
+  </div>
+  <div class="blog-post-body">
+    <aside>
+      <nav>
+        <div class="blog-toc-title">Contents</div>
+      </nav>
+      <details>
+        <summary class="blog-toc-title">Contents</summary>
+      </details>
+    </aside>
+    <div class="blog-post-content">
+      <p>In this post, I'll describe the process of developing Delphi, the Marin team's first open scaling suite, inspired by <a href="https://www.eleuther.ai/papers-blog/pythia-a-suite-for-analyzing-large-language-modelsacross-training-and-scaling">Pythia</a>. Delphi has three parts: a scaling recipe that maps compute budgets to model configurations, a scaling suite trained from that recipe on the <a href="https://sites.research.google/trc/about/">Google TPU Research Cloud</a>, and a scaling law that uses the smaller Delphi models to predict the larger ones. We release the checkpoints, training mixture, and recipe so Delphi can serve as a new resource for scaling studies. A pre-registered forecast from the scaling law pre …</p>
+<figure><div><div class="plotly-frame-title">Delphi's scaling law, from small runs to frontier-scale compute</div></div><figcaption>The Delphi scaling law was fit on seven IsoFLOP optima at 3e18 to 3e20 FLOPs; held-out runs at 1e21, 1e22, and 1e23 land within 0.5% of the fit. Past 1e23 the dashed curve is pure extrapolation — where it places Marin 32B, Kimi K2.5, DeepSeek V4, GPT …</figcaption></figure>
+<p><strong>Summary</strong></p>
+<ul>
+<li>Our first attempt produced a scaling law that looked clean on the small runs but diverged when extrapolated 30× past them.</li>
+<li>The fix to our recipe was a token-horizon correction to the learning rate and other hyperparameters, along with a new optimizer that removed weight decay from the hyperparameter search.</li>
+<li>With this updated recipe, the fit predicted the loss of a 1e23 FLOP run within 0.2%, and smaller held-out runs at 1e21 and 1e22 landed within 0.5% across multiple random seeds.</li>
+<li>The same process forecast downstream benchmarks—MMLU, HumanEval, and GSM8K—via a two-step regression procedure combining compute and observational scaling laws.</li>
+<li>All checkpoints, fit coefficients, and the recipe are publicly released, along with scripts that deterministically reproduce the training mixture (Nemotron-CC, StarCoderData, and ProofPile 2) from public sources.</li>
+</ul>
+<h2 id="how-do-you-decide-what-to-train-at-scale">How do you decide what to train at scale?</h2>
+<p>Suppose you have one year and a couple thousand accelerators to train a language model. What model should you train?</p>
+<p>This is not one decision, but many. You need an architecture, a data mixture, a batch size, learning rates, momentum terms, parameter initializations, and a host of other details. Even with a large allocation, you cannot afford to test all of your op …</p>
+<p>Instead, if you want these decisions to be empirically grounded, you have to use smaller-scale runs as proxies. There is good news and bad news here. The bad news is that performance is scale-dependent: the best configuration at small scale is not ne …<strong>scaling law</strong> is an empirical relationship between a resource, such as training FLOPs, and an outcome, such as validation loss. With a stable scaling law, small runs can tell us something about larger runs we have not trained yet.<sup id="fnref-1"><a href="#fn-1">1</a></sup></p>
+<p>With a recipe in hand, we can produce a <strong>scaling suite</strong>: a set of models trained with the same recipe at increasing compute budgets. A scaling suite is a reusable research resource. It lets the community study the effects of model, data, and compute scaling without doing their own training. Pythia and ot …<a href="https://arxiv.org/abs/2202.07646">Carlini et al., 2022</a>), training-trajectory analysis (<a href="https://aclanthology.org/2023.acl-long.767/">Xia et al., 2023</a>), the emergence of downstream evaluations (<a href="https://ericjmichaud.com/quanta/">Michaud, 2023</a>), how next-token predictions form layer by layer (<a href="https://arxiv.org/abs/2303.08112">Belrose et al., 2023</a>), and model provenance (<a href="https://arxiv.org/abs/2510.19796">Kuditipudi et al., 2025</a>).</p>
+<p>The recipe is then tested through IsoFLOP sweeps. An IsoFLOP sweep trains several models at the same compute budget, changing the tradeoff between model size and training duration throughout. For example, one point in the grid might be a smaller mode …<a href="https://arxiv.org/abs/2505.09388">Qwen 3</a> architecture models on a mixture of <a href="https://data.commoncrawl.org/contrib/Nemotron/Nemotron-CC/index.html">Nemotron-CC</a>, <a href="https://huggingface.co/datasets/bigcode/starcoderdata">StarCoderData</a>, and <a href="https://huggingface.co/datasets/EleutherAI/proof-pile-2">ProofPile 2</a>, sweeping model size while adjusting token count to keep compute fixed. The best configuration at each budget is called "compute-optimal." From the compute-optimal points, we can fit a power law between compute and performance and use it to forecast …<sup id="fnref-2"><a href="#fn-2">2</a></sup></p>
+<p>The first Delphi attempt followed published scaling recipes where they existed. The basic pattern was to start from an existing model in Marin, tuned via grid search,<sup id="fnref-3"><a href="#fn-3">3</a></sup> then transfer outward through prescriptions that depend on hidden dimension $H$, batch size $B$, and training duration $T$. In that first recipe, learning rate scaled with batch size and width per <a href="https://arxiv.org/abs/2203.03466">muP (Yang et al., 2022)</a>, depth followed a log-corrected ratio from the depth-to-width scaling literature (<a href="https://arxiv.org/abs/2006.12467">Levine et al., 2020</a>), and batch size targeted a fixed step count.</p>
+<p>The main problem was likely the learning rate. A common prescription is to scale learning rate up with the square root of batch size (<a href="https://arxiv.org/abs/2205.10287">Malladi et al., 2022</a>), often alongside retuning optimizer settings like $\beta_2$ as batch size changes (<a href="https://arxiv.org/abs/2507.07101">Marek et al., 2025</a>). To try and diminish step count as a confound, I had the suite configured to try to keep step count roughly constant by scaling batch size unless the learning rate grew beyond 0.01. This meant that the larger, data-heavy runs used very large batch  …</p>
+<section>
+<ol>
+<li id="fn-10"><p>Mike Lewis, who led Llama 3 pre-training at Meta, was direct about this <a href="https://x.com/ml_perception/status/1781021776597942587">on Twitter</a>. "Yes, both the 8B and 70B are trained way more than is Chinchilla optimal - but we can eat the training cost to save you inference cost! One of the most interesting things to me was how quickly the 8B was improving even at 15T tokens."<a href="#fnref-10">↩</a></p></li>
+</ol>
+</section>
+<section class="blog-post-citation">
+  <h2 id="cite-heading">Cite this post</h2>
+  <div class="blog-post-citation-wrap">
+    <pre id="blog-post-citation-bibtex" class="blog-post-citation-bibtex"><code>@misc{held2026_delphi,
+  author = {Held, Will},
+  title = {Scaling Laws That Extrapolate 300× past the Fit},
+  year = {2026},
+  month = {may},
+  howpublished = {\url{https://www.openathena.ai/blog/delphi/}},
+  note = {Open Athena Blog}
+}</code></pre>
+  </div>
+</section>
+    </div>
+  </div>
+</section>
+  </main>
+  <section>
+    <div>
+      <div>
+        <div>
+          <div>
+            <div>
+              <p>© <span>2026</span> Open Athena.All rights reserved.</p>
+            </div>
+            <div>
+              <a href="/privacy-policy">Privacy Policy</a>
+              <a href="/terms">Terms of Use</a>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
+</body>
+</html>

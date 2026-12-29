@@ -184,8 +184,21 @@ def find_existing(
     return None
 
 
+def _free_key(db: BibDatabase, key: str) -> str:
+    """``key``, or a variant of it when another entry has it: LaTeX reads only
+    one of two entries under one key, so the other would silently vanish."""
+    taken = {e.get("ID", "").lower() for e in db.entries}
+    variants = [key, *(key + letter for letter in "bcdefghijklmnopqrstuvwxyz")]
+    free = next((k for k in variants if k.lower() not in taken), "")
+    return free or f"{key}{len(taken)}"
+
+
 def upsert_entry(
-    path: Path, entry: dict, replace: bool = False, replace_key: str = ""
+    path: Path,
+    entry: dict,
+    replace: bool = False,
+    replace_key: str = "",
+    match: bool = True,
 ) -> tuple[str, str]:
     """Insert or upgrade ``entry`` in ``path``.
 
@@ -195,7 +208,8 @@ def upsert_entry(
     by citation key (for when title drift defeats the automatic match). The
     existing key is always kept so \\cite{} commands stay valid. A replace
     that matches nothing is an ERROR, not a silent add — that is how
-    duplicate entries sneak into a file.
+    duplicate entries sneak into a file. ``match`` is False when the caller has
+    already looked for the entry by better means than its title.
     """
     db = load_bib_file(path)
     if db is None:  # unparseable file: append blindly
@@ -207,6 +221,8 @@ def upsert_entry(
 
     if replace_key:
         existing = next((e for e in db.entries if e.get("ID") == replace_key), None)
+    elif not match:
+        existing = None
     else:
         existing = find_existing(
             db,
@@ -230,9 +246,10 @@ def upsert_entry(
     if replace or replace_key:
         return "no_match_to_replace", replace_key or entry["ID"]
 
-    db.entries.append({k: str(v) for k, v in entry.items() if v})
+    key = _free_key(db, entry["ID"])
+    db.entries.append({k: str(v) for k, v in {**entry, "ID": key}.items() if v})
     _write_db(path, db)
-    return "added", entry["ID"]
+    return "added", key
 
 
 def remove_entry(path: Path, key: str) -> bool:
@@ -295,6 +312,35 @@ def _scrub_month_strings(path: Path):
         _log(f"[bibcite] month-string scrub skipped: {e}")
 
 
+# One brace pair around the whole value: an organization, not a list of names.
+_ORGANIZATION = re.compile(r"\{((?:[^{}]|\{[^{}]*\})*)\}")
+
+
+def _organizations(db: BibDatabase) -> dict[str, str]:
+    """{key: name} for the entries whose whole author is one organization."""
+    found = {}
+    for entry in db.entries:
+        author = entry.get("author")
+        whole = _ORGANIZATION.fullmatch(author.strip()) if isinstance(author, str) else None
+        if whole:
+            found[entry["ID"]] = " ".join(whole.group(1).split())
+    return found
+
+
+def _protect_organizations(path: Path, organizations: dict[str, str]) -> None:
+    """Put back the braces that --strip-enclosing-braces takes from a corporate
+    author along with those around titles: without them BibTeX reads "World
+    Labs" as a person and prints "W. Labs"."""
+    key, lines = "", path.read_text().split("\n")
+    for i, line in enumerate(lines):
+        if opening := re.match(r"@\w+\{(.+),$", line):
+            key = opening.group(1).strip()
+        elif stated := re.fullmatch(r"(\s*author\s*=\s*)\{(.*)\}(,?)", line):
+            if " ".join(stated.group(2).split()) == organizations.get(key):
+                lines[i] = f"{stated.group(1)}{{{{{stated.group(2)}}}}}{stated.group(3)}"
+    path.write_text("\n".join(lines))
+
+
 def run_tidy(path: Path) -> bool:
     _scrub_month_strings(path)
     cmd = tidy_command()
@@ -317,6 +363,7 @@ def run_tidy(path: Path) -> bool:
             changed = changed or entry != before
         if changed:
             _write_db(path, db)
+        organizations = _organizations(db)
     except Exception as error:
         _log(f"[bibcite] cannot clean bibliography fields: {error}")
         return False
@@ -326,6 +373,8 @@ def run_tidy(path: Path) -> bool:
     if proc.returncode != 0:
         _log(f"[bibcite] bibtex-tidy failed:\n{proc.stderr.strip()}")
         return False
+    if organizations:
+        _protect_organizations(path, organizations)
     _log(f"[bibcite] bibtex-tidy: {proc.stdout.strip().splitlines()[-1] if proc.stdout.strip() else 'ok'}")
     return True
 
@@ -335,6 +384,8 @@ def key_after_tidy(path: Path, title: str, fallback_key: str) -> str:
     the final key for the entry with this title."""
     db = load_bib_file(path)
     if db is None:
+        return fallback_key
+    if any(entry.get("ID") == fallback_key for entry in db.entries):
         return fallback_key
     ref = norm_title(title)
     for entry in db.entries:

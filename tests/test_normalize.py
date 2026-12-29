@@ -5,6 +5,7 @@ from bibcite.normalize import (
     make_key,
     mini_hash,
     norm_title,
+    titles_similar,
 )
 
 
@@ -36,3 +37,13 @@ def test_first_author_last_name_both_forms():
 def test_make_key():
     key = make_key("Ashish Vaswani and Noam Shazeer", 2017, "Attention Is All You Need")
     assert key == "vaswani2017attention"
+
+
+def test_chinese_titles_are_not_told_apart_by_their_latin_words_alone():
+    # Found when citing AIBase posts: folding to ASCII left only "loop" of
+    # both titles, so `check` and `add` took them for one work.
+    lecture = "阶跃星辰张祥雨清华开讲：代码是物理世界的一种表征，Loop 或能补上大模型的有效深度"
+    other = "用 Loop 训练更长的上下文"
+    assert norm_title(lecture) != norm_title(other)
+    assert not titles_similar(lecture, other)
+    assert titles_similar(lecture, lecture.replace("，", ","))

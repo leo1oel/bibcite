@@ -4,8 +4,20 @@ Blogs, documentation and standards pages are cited constantly and appear in
 none of the academic sources, so the page itself has to be the source.
 """
 
+import pytest
+
+from bibcite.documents.dates import year_in_path
+from bibcite.documents.evidence import INFERRED
+from bibcite.documents.names import host_label
+from bibcite.documents.tex import to_tex
+from bibcite.documents.webpage import read_web_page
 from bibcite.resolve import _web_entry, classify
-from bibcite.sources import WebPage, _meta_content, _site_author, _title_tag, _year_in_path
+
+POST = "https://example.org/post"
+
+
+def read(body: str, url: str = POST):
+    return read_web_page(url, f"<!doctype html><html><head>{body}</head></html>")
 
 
 def test_a_plain_url_is_a_webpage_and_the_others_still_are_not():
@@ -20,7 +32,7 @@ def test_a_plain_url_is_a_webpage_and_the_others_still_are_not():
 
 def test_entry_is_misc_so_conference_styles_can_print_it():
     # @online is biblatex-only: a NeurIPS or IEEE .bst drops the entry.
-    entry = _web_entry(WebPage(url="https://example.org/post", title="A Post", year="2024"))
+    entry = _web_entry(read('<title>A Post</title><meta name="date" content="2024-05-01">'))
     assert entry["ENTRYTYPE"] == "misc"
     assert entry["howpublished"] == r"\url{https://example.org/post}"
     assert entry["url"] == "https://example.org/post"
@@ -28,42 +40,85 @@ def test_entry_is_misc_so_conference_styles_can_print_it():
 
 
 def test_a_page_with_no_byline_is_attributed_to_its_site():
-    entry = _web_entry(WebPage(url="https://example.org/post", title="A Post", site="Example"))
+    entry = _web_entry(
+        read('<title>A Post</title><meta property="og:site_name" content="Example">')
+    )
     # Braced, so the .bst treats it as a corporate name and does not invert it.
     assert entry["author"] == "{Example}"
 
 
 def test_a_byline_wins_over_the_site():
     entry = _web_entry(
-        WebPage(url="https://example.org/post", title="A Post", authors=["Ada Lovelace"], site="Example")
+        read(
+            '<title>A Post</title><meta property="og:site_name" content="Example">'
+            '<meta name="author" content="Ada Lovelace">'
+        )
     )
     assert entry["author"] == "Ada Lovelace"
 
 
-def test_the_site_author_drops_hosting_suffixes():
-    # `karpathygithubio…` makes an unreadable citation key.
-    assert _site_author("karpathy.github.io") == "Karpathy"
-    assert _site_author("www.distill.pub") == "Distill"
-    assert _site_author("docs.python.org") == "Python"
+@pytest.mark.parametrize(
+    ("link", "author"),
+    [
+        # From ai.meta.com, whose menu ends right above the title.
+        ('<a href="https://muse.ai/?utm_source=ai_meta_site&utm_campaign=nav">Muse Spark</a>', ""),
+        ('<a href="https://muse.ai/">Try Muse</a>', ""),
+        ('<a href="https://ada.example.com/">Ada Lovelace</a>', "Ada Lovelace"),
+    ],
+)
+def test_a_button_beside_the_title_is_no_author(link, author):
+    page = read(f"<title>A Post</title></head><body><ul><li>{link}</li></ul><h1>A Post</h1>")
+    assert page.value("author") == author
+
+
+def test_the_address_names_the_key_but_never_the_author():
+    # A key of `karpathygithubio…` is unreadable, and "Sadhikamalladi", made
+    # from an address, was once written as the author of three people's post.
+    assert host_label("https://karpathy.github.io/2015/05/21/rnn/") == "karpathy"
+    assert host_label("https://www.distill.pub/2016/") == "distill"
+    assert host_label("https://docs.python.org/3/") == "python"
+    page = read("<title>A Post</title>", "https://sadhikamalladi.github.io/blog/post/")
+    assert page.missing == ["author", "year"]
 
 
 def test_a_dateless_page_takes_the_year_from_its_own_url():
-    assert _year_in_path("https://karpathy.github.io/2015/05/21/rnn-effectiveness/") == "2015"
-    assert _year_in_path("https://example.org/blog/2016/misread-tsne/") == "2016"
+    assert year_in_path("/2015/05/21/rnn-effectiveness/") == "2015"
+    assert year_in_path("/blog/2016/misread-tsne/") == "2016"
+    assert year_in_path("/blog/2026-11-25-platos-key") == "2026"
     # Not from a query string, where any number at all can appear.
-    assert _year_in_path("https://example.org/page?id=2019") == ""
-    assert _year_in_path("https://example.org/about") == ""
+    assert year_in_path("/page?id=2019") == ""
+    assert year_in_path("/about") == ""
+    page = read("<title>A Post</title>", "https://example.org/2015/05/21/post/")
+    assert (page.value("year"), page.facts["year"].origin) == ("2015", INFERRED)
 
 
 def test_the_title_loses_the_site_name_templates_append():
-    assert _title_tag("<title>How to Use t-SNE | Distill</title>") == "How to Use t-SNE"
-    assert _title_tag("<title>Plain Title</title>") == "Plain Title"
+    def title(tag: str) -> str:
+        return read(f"<title>{tag}</title>").value("title")
+
+    assert title("How to Use t-SNE | Distill") == "How to Use t-SNE"
+    assert title("Plain Title") == "Plain Title"
     # A title that is only a site name must survive rather than become empty.
-    assert _title_tag("<title>Distill</title>") == "Distill"
+    assert title("Distill") == "Distill"
 
 
 def test_meta_is_read_in_either_attribute_order():
-    assert _meta_content('<meta property="og:title" content="Hello">', "og:title") == "Hello"
-    assert _meta_content('<meta content="Hello" name="og:title">', "og:title") == "Hello"
-    assert _meta_content('<meta property="og:title" content="A &amp; B">', "og:title") == "A & B"
-    assert _meta_content("<html></html>", "og:title") == ""
+    for tag in (
+        '<meta property="og:title" content="A &amp; B">',
+        '<meta content="A &amp; B" name="og:title">',
+    ):
+        assert read(tag).value("title") == "A & B"
+    assert read("").value("title") == ""
+
+
+@pytest.mark.parametrize(
+    ("shown", "written"),
+    [
+        ("R&D at 50% of $10", r"R\&D at 50\% of \$10"),
+        (r"Learning $\beta$-VAEs", r"Learning $\beta$-VAEs"),
+        # One unmatched brace would swallow every entry after this one.
+        ("Smile :-} please", "Smile :- please"),
+    ],
+)
+def test_a_title_cannot_break_the_file_it_is_written_to(shown, written):
+    assert to_tex(shown) == written

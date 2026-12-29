@@ -37,9 +37,15 @@ def mini_hash(s: str, replace: str = "") -> str:
     return re.sub(r"[^a-z0-9_]", "", fold_ascii(s).lower())
 
 
+# Scripts written without spaces between words, which folding to ASCII drops:
+# two unrelated Chinese titles would both be left with the one Latin word they
+# contain, and count as the same paper.
+_UNSPACED = re.compile(r"[\u3040-\u30ff\u3400-\u9fff\uac00-\ud7af]+")
+
+
 def norm_title(s: str) -> str:
     """Normalized form used to decide two titles are the same paper."""
-    return mini_hash(s)
+    return mini_hash(s) + "".join(_UNSPACED.findall(s))
 
 
 def clean_title(s: str) -> str:
@@ -78,7 +84,8 @@ def first_author_last_name(author_field: str) -> str:
 def sig_tokens(title: str) -> set[str]:
     """Significant title tokens: folded, alphanumeric, stopwords removed."""
     tokens = re.split(r"[^a-z0-9]+", fold_ascii(title).lower())
-    return {t for t in tokens if len(t) > 2 and t not in ENGLISH_STOPWORDS}
+    latin = {t for t in tokens if len(t) > 2 and t not in ENGLISH_STOPWORDS}
+    return latin | set(_UNSPACED.findall(title))
 
 
 def titles_similar(a: str, b: str, threshold: float = 0.75) -> bool:

@@ -1,0 +1,92 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <title>
+      How to Fit End-to-End Scaling Laws · Malladi Lab
+    </title>
+    <link href="https://sadhikamalladi.github.io/blog/2026/12/16/end-to-end-scaling/" rel="canonical">
+    <link href="../../../../../feed.xml" title="Malladi Lab — Writing" type="application/atom+xml" rel="alternate">
+  </head>
+  <body>
+    <a href="#main">Skip to content</a>
+    <header class="site-header">
+      <a href="../../../../../index.html">Malladi Lab<span>UC San Diego</span></a>
+      <nav>
+        <a href="../../../../../lab/research/index.html">Research</a>
+        <a href="../../../../index.html">Research writing</a>
+        <a href="../../../../../personal/index.html">Personal writing</a>
+        <a href="../../../../../lab/about/index.html">About</a>
+      </nav>
+    </header>
+    <main id="main">
+      <article>
+        <header>
+          <p>
+            <a href="../../../../index.html">Research writing</a>
+          </p>
+          <h1 id="essay-title">How to Fit End-to-End Scaling Laws</h1>
+          <ul class="author-list">
+            <li>
+              <a href="https://jackcai.me">Ziyang Jack Cai</a><sup>*</sup>
+              <a href="mailto:author1@example.edu" class="author-email">author1@example.edu</a>
+            </li>
+            <li>
+              <a href="https://nick11roberts.science">Nicholas Roberts</a><sup>*</sup>
+              <a href="mailto:author2@example.edu" class="author-email">author2@example.edu</a>
+            </li>
+            <li>
+              Sadhika Malladi
+            </li>
+          </ul>
+          <p class="author-note">* Equal contribution.</p>
+          <p class="essay-meta">
+            <time datetime="2026-12-16">16 December 2026</time>
+          </p>
+        </header>
+        <nav>
+          <details>
+            <summary>On this page</summary>
+            <ol>
+              <li><a href="#introduction">Introduction</a></li>
+              <li><a href="#setup">Setup and sparse RL</a></li>
+              <li><a href="#scaling-laws">End-to-end scaling laws</a></li>
+              <li><a href="#learning-vs-search">Learning vs. search</a></li>
+              <li><a href="#discussion">Discussion and future work</a></li>
+              <li>
+                <a href="#appendix">Appendix</a>
+                <ol>
+                  <li><a href="#appendix-a">A. Tool use</a></li>
+                  <li><a href="#appendix-b">B. Extending RL</a></li>
+                  <li><a href="#appendix-c">C. Methods</a></li>
+                </ol>
+              </li>
+              <li><a href="#references">References</a></li>
+            </ol>
+          </details>
+        </nav>
+        <div id="essay-body">
+          <p>Frontier LLMs are typically trained in separate stages. A pretraining team fits a <a href="https://arxiv.org/abs/2203.15556">Chinchilla</a> scaling law on validation cross-entropy to pick a compute-optimal base model; post-training teams then take that frozen checkpoint through supervised fine-tuning (SFT) and reinforcement learning with verifiable rewards (RLVR), where the model learns …</p>
+          <p>One limitation remains: because E[<em>p</em>] averages linearly across prompts, raising an already-easy prompt from 0.5 to 1.0 improves −log E[<em>p</em>] as much as lifting four unsolved prompts from 0.0 to 0.125, even though RL exploration and multi-sample inference depend on pushing unsolved prompts above ~1/<em>k</em> (the regime targeted by <a href="https://arxiv.org/abs/2608.25756">TailSFT</a>, Malladi et al., 2026). Below, we use −log E[<em>p</em>] as our primary scaling metric and track <strong>−log E[pass@k]</strong> across <em>k</em> = 1, 4, and 32 alongside it to verify that post-RL gains reflect genuine capability rather than pure policy sharpening.</p>
+          <p>Starting from every checkpoint across the seven pretraining compute rungs, we run unified SFT on <a href="https://huggingface.co/datasets/allenai/Dolci-Instruct-SFT">Dolci-Instruct-SFT</a> for 0.5% of each model's pretraining tokens <em>D</em>, followed by verifiable code-and-math RL with <a href="https://arxiv.org/abs/2503.14476">DAPO</a>/<a href="https://arxiv.org/abs/2402.03300">GRPO</a> and <a href="https://arxiv.org/abs/2606.16899">AdamH</a> for 1% of <em>D</em> in trained tokens (details in <a href="#appendix-c" id="ref-training-recipe">Appendix C</a>). Figure 1 summarizes the resulting IsoFLOP curves across all three stages, showing two main patterns: the scaling exponent stays nearly unchanged, while the optimal model size drops by 2–3×.</p>
+          <ul>
+            <li><strong>Jointly sizing SFT.</strong> All runs here fix SFT at 0.5% of pretraining tokens <em>D</em>. Optimizing pretraining, SFT, and RL budgets together—including coverage-preserving objectives such as <a href="https://arxiv.org/abs/2608.25756">TailSFT</a>—is a natural next step.</li>
+          </ul>
+          <ul>
+            <li><strong>DAPO:</strong> Yu, Q., Zhang, Z., Zhu, R., et al. (2025). <a href="https://arxiv.org/abs/2503.14476">DAPO: An Open-Source LLM Reinforcement Learning System at Scale</a>. <em>arXiv:2503.14476</em>.</li>
+            <li><strong>AdamH (Hyperball):</strong> Wen, K., Dang, X., Lyu, K., Ma, T., &amp; Liang, P. (2026). <a href="https://arxiv.org/abs/2606.16899">Fantastic Pretraining Optimizers and Where to Find Them II: Hyperball Optimization</a>. <em>arXiv:2606.16899</em>.</li>
+            <li><strong>Besiroglu et al.:</strong> Besiroglu, T., Erdil, E., Barnett, M., &amp; You, J. (2024). <a href="https://arxiv.org/abs/2404.10102">Chinchilla Scaling: A Replication Attempt</a>. <em>arXiv:2404.10102</em>.</li>
+            <li><strong>Skaling:</strong> Videau, M., Youbi-Idrissi, B., Lopez-Paz, D., &amp; Ahuja, K. (2026). <a href="https://arxiv.org/abs/2608.07222">Skaling: Chinchilla's Exponents Meet Kaplan's Coupling</a>. <em>arXiv:2608.07222</em>.</li>
+          </ul>
+        </div>
+      </article>
+    </main>
+    <footer>
+      <span>Malladi Lab · UC San Diego</span>
+      <div>
+        <a href="../../../../../index.html">Sadhika Malladi</a>
+        <a href="../../../../../feed.xml">RSS</a>
+      </div>
+    </footer>
+  </body>
+</html>
