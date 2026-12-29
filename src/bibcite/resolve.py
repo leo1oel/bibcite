@@ -10,6 +10,9 @@ import sys
 from dataclasses import dataclass
 
 from .bibfile import NOISE_FIELDS, clean_publication_fields, parse_bibtex_entry
+from .documents import Document, read_document
+from .documents.names import host_label
+from .documents.tex import to_tex
 from .normalize import (
     clean_title,
     first_author_last_name,
@@ -27,8 +30,7 @@ from .sources import (
     jmlr_number_pages,
     crossref_by_doi,
     PageUnreadable,
-    WebPage,
-    fetch_web_page,
+    SourceUnavailable,
     BIORXIV_DOI,
     find_published,
     is_trusted,
@@ -40,6 +42,15 @@ from .venues import canonicalize
 class NotFound(Exception):
     """No source could resolve the query — asking for a better identifier is
     the right next step."""
+
+
+class Undescribed(NotFound):
+    """The page or PDF opened, but no title could be found for it anywhere.
+    ``document`` says what was checked."""
+
+    def __init__(self, message: str, document: Document):
+        super().__init__(message)
+        self.document = document
 
 
 class SourcesUnavailable(Exception):
@@ -116,6 +127,8 @@ class Resolved:
     # Non-empty when a published version was found only on an untrusted
     # source (Semantic Scholar, OpenAlex): the user must verify year and venue.
     needs_review: str = ""
+    # For a web page or PDF: every value with its source, and what is missing.
+    document: Document | None = None
 
     @property
     def bibtex(self) -> str:
@@ -249,7 +262,7 @@ def _arxiv_only_entry(meta: ArxivMeta) -> dict:
     }
 
 
-def _web_entry(page: WebPage) -> dict:
+def _web_entry(document: Document) -> dict:
     """A page cited as @misc, the one type every conference .bst understands.
 
     @online is biblatex-only; a NeurIPS or IEEE style would drop the entry
@@ -258,20 +271,41 @@ def _web_entry(page: WebPage) -> dict:
     date, because the tidy step omits `note` from every entry in the file.
     """
     entry = {
-        "ENTRYTYPE": "misc",
-        "title": page.title,
-        "howpublished": f"\\url{{{page.url}}}",
-        "url": page.url,
+        "ENTRYTYPE": document.entry_type,
+        "title": to_tex(document.value("title")),
+        "author": document.value("author"),
+        "year": document.value("year"),
+        "howpublished": f"\\url{{{document.url}}}",
+        "url": document.url,
+        "institution": to_tex(document.value("institution")),
+        "doi": document.value("doi"),
     }
-    if page.authors:
-        entry["author"] = " and ".join(page.authors)
-    elif page.site:
-        # No byline: the site is the closest thing to a corporate author, and a
-        # key of `anonymousXXXX…` is worse than one naming where it came from.
-        entry["author"] = f"{{{page.site}}}"
-    if page.year:
-        entry["year"] = page.year
-    return entry
+    arxiv = document.value("eprint")
+    if arxiv:
+        entry["eprint"], entry["archiveprefix"] = arxiv, "arXiv"
+        entry["howpublished"] = f"arXiv preprint arXiv:{arxiv}"
+    return {name: value for name, value in entry.items() if value}
+
+
+def _cite_document(url: str) -> Resolved:
+    try:
+        document = read_document(url)
+    except PageUnreadable as e:
+        raise NotFound(
+            f"could not read {url}: {e} — cite it with --bibtex, or use its DOI if it has one"
+        ) from e
+    except SourceUnavailable as e:
+        raise SourcesUnavailable(f"could not read {url}: {e}") from e
+    if not document.value("title"):
+        raise Undescribed(f"No title found for {url}", document)
+    title, year = document.value("title"), document.value("year")
+    _log(f"[web] {title}" + (f" ({year})" if year else ""))
+    entry = _finalize(_web_entry(document), None)
+    if not entry.get("author"):
+        # The address names the entry, not its author: a key is only a handle.
+        entry["ID"] = make_key(host_label(document.url) or "anonymous", year or "XXXX", title)
+    venue = document.site or host_label(document.url)
+    return Resolved(entry, "webpage", venue, False, document=document)
 
 
 def _from_match(
@@ -356,14 +390,7 @@ def resolve(query: str, require_published: bool = False) -> Resolved:
         return Resolved(_finalize(entry, meta), "arxiv", "", False, check)
 
     if kind == "webpage":
-        try:
-            page = fetch_web_page(value)
-        except PageUnreadable as e:
-            raise NotFound(f"could not read {value}: {e}") from e
-        if not page.title:
-            raise NotFound(f"No title found on the page: {value}")
-        _log(f"[web] {page.title}" + (f" ({page.year})" if page.year else ""))
-        return Resolved(_finalize(_web_entry(page), None), "webpage", page.site, False)
+        return _cite_document(value)
 
     if kind == "doi":
         if BIORXIV_DOI.match(value):

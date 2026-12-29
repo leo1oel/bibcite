@@ -12,6 +12,8 @@ import time
 from pathlib import Path
 
 from . import bibfile, cache
+from .documents.reconcile import add_document, entry_for_address
+from .documents.report import describe, failure
 from .normalize import first_author_last_name, fix_pages, norm_title, titles_similar
 from .resolve import classify
 from .resolve import (
@@ -58,29 +60,36 @@ def _emit(payload: dict, as_json: bool = True):
 # get
 # ---------------------------------------------------------------------------
 
-def _resolve_or_none(query: str, require_published: bool) -> tuple[Resolved | None, int]:
-    """(result, exit_code). Distinguishes 'not found' (2) from 'tool/source
-    failure' (3) so agents know whether to retry with a better identifier or
-    just retry later."""
+def _resolve_or_none(
+    query: str, require_published: bool
+) -> tuple[Resolved | None, int, dict | None]:
+    """(result, exit_code, report). Distinguishes 'not found' (2) from
+    'tool/source failure' (3) so agents know whether to retry with a better
+    identifier or just retry later. A web address that fails also gets a
+    report, because the caller has no other source to turn to."""
+    document = None
     try:
-        return resolve(query, require_published=require_published), 0
+        return resolve(query, require_published=require_published), 0, None
     except (NotFound, ValueError) as e:
-        _log(f"[bibcite] {e}")
-        return None, EXIT_NOT_FOUND
+        reason, code = str(e), EXIT_NOT_FOUND
+        document = getattr(e, "document", None)
     except SourcesUnavailable as e:
-        _log(f"[bibcite] sources unavailable: {e}")
-        return None, EXIT_INTERNAL
+        reason, code = f"sources unavailable: {e}", EXIT_INTERNAL
     except Exception as e:
-        _log(f"[bibcite] internal error: {type(e).__name__}: {e}")
-        return None, EXIT_INTERNAL
+        reason, code = f"internal error: {type(e).__name__}: {e}", EXIT_INTERNAL
+    _log(f"[bibcite] {reason}")
+    is_address = classify(query)[0] == "webpage"
+    return None, code, failure(query, reason, code, document) if is_address else None
 
 
 def cmd_get(args) -> int:
     query = " ".join(args.query)
     if args.no_cache:
         cache.DISABLED = True
-    res, code = _resolve_or_none(query, args.require_published)
+    res, code, failed = _resolve_or_none(query, args.require_published)
     if res is None:
+        if failed and args.json:
+            _emit(failed)
         return code
     payload = {
         "action": "resolved",
@@ -95,6 +104,11 @@ def cmd_get(args) -> int:
         payload["published_check"] = res.check
     if res.needs_review:
         payload["needs_review"] = res.needs_review
+    if res.document:
+        payload["title"] = res.document.value("title")
+        about = describe(res.document, res.entry, query)
+        # Without --json the entry is all that is asked for.
+        payload |= about if args.json else {"next_step": about.get("next_step", "")}
     _emit(payload, args.json)
     return 0
 
@@ -205,12 +219,13 @@ def cmd_add(args) -> int:
         return EXIT_NOT_FOUND
 
     # Collect the queries for this invocation (single, --bibtex, or --from).
-    # Each item: (query, resolved_or_None, exit_code, local_exists_key).
-    items: list[tuple[str, Resolved | None, int, str]] = []
+    # Each item: (query, resolved_or_None, exit_code, local_exists_key,
+    # report_of_a_failure).
+    items: list[tuple[str, Resolved | None, int, str, dict | None]] = []
     if args.bibtex:
         text = sys.stdin.read() if args.bibtex == "-" else args.bibtex
         try:
-            items.append(("<bibtex>", _resolve_user_bibtex(text), 0, ""))
+            items.append(("<bibtex>", _resolve_user_bibtex(text), 0, "", None))
         except ValueError as e:
             _log(f"[bibcite] {e}")
             return EXIT_NOT_FOUND
@@ -222,17 +237,17 @@ def cmd_add(args) -> int:
             local = None if targeting else _local_exists(path, q)
             if local:
                 _log(f"[bibcite] ({i + 1}/{len(queries)}) {q} — already in file: {local}")
-                items.append((q, None, 0, local))
+                items.append((q, None, 0, local, None))
                 continue
             if resolved_any:
                 time.sleep(1)  # one process shares the rate-limit breaker; stay polite
             resolved_any = True
             _log(f"[bibcite] ({i + 1}/{len(queries)}) {q}")
-            res, code = _resolve_or_none(q, args.require_published)
-            items.append((q, res, code, ""))
+            res, code, failed = _resolve_or_none(q, args.require_published)
+            items.append((q, res, code, "", failed))
     else:
         if not args.query:
-            _log("[bibcite] provide a query (arXiv id / DOI / title), --bibtex, or --from")
+            _log("[bibcite] provide a query (arXiv id / DOI / title / web address), --bibtex, or --from")
             return EXIT_NOT_FOUND
         query = " ".join(args.query)
         local = None if targeting else _local_exists(path, query)
@@ -240,17 +255,31 @@ def cmd_add(args) -> int:
             _log(f"[bibcite] already in file (matched locally, no network): {local}")
             _emit({"action": "exists", "key": local, "file": str(path), "tidied": False})
             return 0
-        res, code = _resolve_or_none(query, args.require_published)
-        if res is None:
+        res, code, failed = _resolve_or_none(query, args.require_published)
+        if res is None and not failed:
             return code
-        items.append((query, res, 0, ""))
+        items.append((query, res, code, "", failed))
 
     # Write all entries first, tidy once, then read back the final keys.
     results = []
     wrote = False
-    for query, res, code, local_key in items:
+    for query, res, code, local_key, failed in items:
         if local_key:
             results.append({"query": query, "action": "exists", "key": local_key})
+            continue
+        if failed:
+            cited = None if targeting else entry_for_address(path, query)
+            if cited:
+                # Not being able to read a page again takes nothing away
+                # from an entry that is there.
+                del failed["exit_code"], failed["next_step"]
+                failed |= {
+                    "action": "exists",
+                    "key": cited["ID"],
+                    "warning": "the file already cites this address; it could not be read "
+                    "now, and the entry was left as it is",
+                }
+            results.append(failed)
             continue
         if res is None:
             results.append({"query": query, "action": "failed", "exit_code": code})
@@ -260,9 +289,16 @@ def cmd_add(args) -> int:
             warning = _identity_mismatch(path, args.key, res.entry)
             if warning:
                 _log(f"[bibcite] warning: {warning}")
-        action, key = bibfile.upsert_entry(
-            path, res.entry, replace=args.replace, replace_key=args.key or ""
-        )
+        done = None
+        if res.document:
+            done = add_document(
+                path, res.entry, res.document, query, args.replace, args.key or ""
+            )
+            action, key = done.action, done.key
+        else:
+            action, key = bibfile.upsert_entry(
+                path, res.entry, replace=args.replace, replace_key=args.key or ""
+            )
         if action == "no_match_to_replace":
             # A replace that matches nothing must fail loudly, never silently
             # add a duplicate entry.
@@ -291,6 +327,9 @@ def cmd_add(args) -> int:
             result["needs_review"] = res.needs_review
         if warning:
             result["warning"] = warning
+        if done:
+            result["title"] = res.document.value("title")
+            result |= describe(res.document, res.entry, query, str(path), done)
         results.append(result)
 
     tidied = False
@@ -567,7 +606,7 @@ def main(argv=None) -> int:
     sub = p.add_subparsers(dest="cmd", required=True)
 
     g = sub.add_parser("get", help="resolve a query and print BibTeX to stdout")
-    g.add_argument("query", nargs="+", help="arXiv id / arXiv URL / DOI / title")
+    g.add_argument("query", nargs="+", help="arXiv id / arXiv URL / DOI / title / address of a web page or PDF")
     g.add_argument("--json", action="store_true", help="print a JSON object instead of BibTeX")
     g.add_argument("--require-published", action="store_true", help="fail instead of falling back to an arXiv entry")
     g.add_argument("--no-cache", action="store_true", help="bypass the local match cache")
@@ -575,7 +614,7 @@ def main(argv=None) -> int:
 
     a = sub.add_parser("add", help="resolve and write into a .bib file, then run bibtex-tidy (prints JSON)")
     a.add_argument("file", help="target .bib file (created if missing)")
-    a.add_argument("query", nargs="*", help="arXiv id / arXiv URL / DOI / title")
+    a.add_argument("query", nargs="*", help="arXiv id / arXiv URL / DOI / title / address of a web page or PDF")
     a.add_argument("--bibtex", help="raw BibTeX entry to add instead of a query ('-' reads stdin)")
     a.add_argument("--from", dest="from_file", metavar="FILE", help="batch mode: one query per line (shares rate-limit state, tidies once)")
     a.add_argument("--replace", action="store_true", help="overwrite an existing matching entry (keeps its citation key); errors if nothing matches")

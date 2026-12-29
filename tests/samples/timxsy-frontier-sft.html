@@ -1,0 +1,124 @@
+<!doctype html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <title>Frontier SFT Recipe: Make SFT Great Again · Shuyao Xu</title>
+    <meta content="Shuyao Xu" name="author">
+    <link href="https://timxsy.com/blog/frontier-sft/" rel="canonical">
+    <link href="https://timxsy.com/feed.xml" title="Shuyao Xu" type="application/rss+xml" rel="alternate">
+    <link href="https://timxsy.com/blog/frontier-sft/frontier-sft.pdf" type="application/pdf" rel="alternate">
+    <meta content="Frontier SFT Recipe: Make SFT Great Again" name="citation_title">
+    <meta content="Shuyao Xu" name="citation_author">
+    <meta content="2026/12/09" name="citation_publication_date">
+    <meta content="en" name="citation_language">
+    <meta content="https://timxsy.com/blog/frontier-sft/" name="citation_fulltext_html_url">
+    <meta content="https://timxsy.com/blog/frontier-sft/frontier-sft.pdf" name="citation_pdf_url">
+    <meta content="Frontier SFT Recipe: Make SFT Great Again" property="og:title">
+    <meta content="2026-12-09" property="article:published_time">
+    <meta content="2026-12-28" property="article:modified_time">
+    <meta content="@ShuyaoTimXu" name="twitter:creator">
+    <meta content="Frontier SFT Recipe: Make SFT Great Again" name="twitter:title">
+    <script type="application/ld+json">{"@context": "https://schema.org", "@type": "BlogPosting", "headline": "Frontier SFT Recipe: Make SFT Great Again", "description": "A practical guide to SFT data: how to curate tasks that balance verifiability and realism, how to pick the rollouts worth training on, how hint distillation works, and what a complete recipe may look like.", "url": "https://timxsy.com/blog/frontier-sft/", "mainEntityOfPage": "https://timxsy.com/blog/frontier-sft/", "image": "https://timxsy.com/blog/frontier-sft/cover.jpg", "datePublished": "2026-12-09", "dateModified": "2026-12-28", "inLanguage": "en", "keywords": ["Post-training", "SFT", "Agents"], "author": {"@type": "Person", "@id": "https://timxsy.com/#person", "name": "Shuyao Xu", "url": "https://timxsy.com/"}, "encoding": {"@type": "MediaObject", "contentUrl": "https://timxsy.com/blog/frontier-sft/frontier-sft.pdf", "encodingFormat": "application/pdf"}}</script>
+</head>
+<body>
+    <nav>
+        <div>
+            <a href="/">SHUYAO XU</a>
+            <div>
+                <a href="/#research">Research</a>
+                <a href="/blog/">Blog</a>
+                <a href="/#experience">Experience</a>
+            </div>
+        </div>
+    </nav>
+    <main class="post">
+        <header>
+            <div><a href="/blog/">Blog</a><span>›</span>Frontier SFT Recipe</div>
+            <div class="post-meta">
+                <time datetime="2026-12-09">Dec 9, 2026</time>
+                <span>Updated <time datetime="2026-12-28">Dec 28</time></span>
+                <span>14 min read</span>
+                <span><span>Post-training</span><span>SFT</span><span>Agents</span></span>
+            </div>
+            <h1>Frontier SFT Recipe: Make SFT Great Again</h1>
+            <p>A practical guide to SFT data: how to curate tasks that balance verifiability and realism, how to pick the rollouts worth training on, how hint distillation works, and what a complete recipe may look like.</p>
+            <div class="byline">
+                <span>By <b>Shuyao Xu</b></span>
+            </div>
+        </header>
+        <article>
+            <section id="film">
+                <ol>
+                    <li><button type="button"><span>01</span><span><b>Task coverage</b><span>The tasks should look like what users ask for. Curated tasks add what is missing and what we can verify.</span></span></button></li>
+                    <li><button type="button"><span>02</span><span><b>Trajectory quality</b><span>We spend more compute at inference time to get trajectories better than the model’s own.</span></span></button></li>
+                    <li><button type="button"><span>03</span><span><b>Comparing the strategies</b><span>The strategies differ in how much they gain and in how on-policy the trajectories stay.</span></span></button></li>
+                    <li><button type="button"><span>04</span><span><b>Case study</b><span>An SFT recipe for SVG, from the first tasks to a model that trains on its own rollouts.</span></span></button></li>
+                    <li><button type="button"><span>05</span><span><b>One final model</b><span>The domains are merged into one SFT run, and their skills need to work together.</span></span></button></li>
+                </ol>
+            </section>
+            <p>I believe next-token prediction on good trajectories is the most essential part of post-training.</p>
+            <p>SFT has made a comeback. Ricursive reports that Ripple-65B was already a strong coding agent at the end of SFT <a title="Ripple-65B Preview" href="#ref-ripple">[1]</a>. Zhang Xiangyu of StepFun said that on some long-horizon agent tasks, the gains come from the trajectories themselves <a title="Report on Zhang Xiangyu&#x27;s Tsinghua conversation" href="#ref-zhang-talk">[2]</a>. SFT done right is enough to train one of the best open models, even if it may still fall short of the closed frontier.</p>
+            <p>There are two main considerations for SFT data. The first is <strong>task coverage</strong>, because the model should train on the kinds of tasks that users will bring. The second is the <strong>quality of the trajectories</strong>, because the model mostly improves when they are better than what it already writes. This post goes through both, and then puts them together in a recipe for one domain and in a final merge.</p>
+            <h2 id="coverage"><span>1</span>Task coverage</h2>
+            <h3 id="ideal"><span>1.1</span>The ideal is a sample of user queries</h3>
+            <p>Ideally, SFT tasks are i.i.d. samples of user queries. The model then trains on the same distribution of tasks that it will see in use. User queries tell us both what people want and how they ask for it.</p>
+            <p>In practice, user queries often have two problems.</p>
+            <ol>
+                <li><strong>We don’t have enough of them.</strong> Suppose we want the model to draw better SVGs. If few users ask for SVGs today, there is no data flywheel yet, and the queries that we do have cover only a few kinds of drawings. One technique is to start from a good drawing and have an LLM write th …<strong>reverse generation</strong> (<a href="#curated">Section 1.2</a>, Figure 1).</li>
+                <li><strong>They are hard to verify.</strong> It is hard to say which answer to “make me a cute icon” is the best, so we can’t reliably pick the good rollouts to train on. We therefore need to design tasks that are more verifiable. Let’s call them <strong>designed tasks</strong> (<a href="#verifiability">Section 1.3</a>).</li>
+            </ol>
+            <figure id="fig-tasks">
+                <div><b>Illustrative map, real examples</b><span>User queries from <a href="https://huggingface.co/datasets/allenai/WildChat-1M">WildChat</a>, drawing and reverse-generated query by Kimi K3.2 Flash</span></div>
+            </figure>
+        </article>
+        <div class="post-end">
+            <section>
+                <details>
+                    <ol>
+                    <li id="ref-ripple"><span><span>Ripple-65B Preview</span>. Ricursive Intelligence. Nov 2026. <a href="https://www.ricursive.com/ripple">Release post</a> and <a href="https://huggingface.co/ricursiveAI/Ripple-65B-Preview">model card</a></span></li>
+                    <li id="ref-browsecomp"><span><span>BrowseComp: A Simple Yet Challenging Benchmark for Browsing Agents</span>. J. Wei, Z. Sun, S. Papay, et al. arXiv:2504.12516, Apr 2025. <a href="https://arxiv.org/abs/2504.12516">arxiv.org/abs/2504.12516</a></span></li>
+                    <li id="ref-programbench"><span><span>ProgramBench: Can Language Models Rebuild Programs From Scratch?</span> J. Yang, K. Lieret, J. Ma, et al. arXiv:2605.03546, May 2026. <a href="https://arxiv.org/abs/2605.03546">arxiv.org/abs/2605.03546</a></span></li>
+                    </ol>
+                </details>
+            </section>
+            <section>
+                <h2 id="citation">Citation</h2>
+                <p>Please cite this post as:</p>
+                <div>
+<pre>@misc{xu2026frontiersft,
+  title  = {Frontier SFT Recipe: Make SFT Great Again},
+  author = {Xu, Shuyao},
+  year   = {2026},
+  month  = dec,
+  url    = {https://timxsy.com/blog/frontier-sft/}
+}</pre>
+                </div>
+            </section>
+        </div>
+        <aside>
+            <div>
+                <ol>
+                    <li>How hint distillation (or context distillation) is used in industry, and what can go wrong</li>
+                    <li>What a complete SFT recipe may look like</li>
+                </ol>
+                <div>
+                    <a rel="noopener" href="/go/sft-x-like">1.3K</a>
+                    <a rel="noopener" href="/go/sft-x-reply">Reply</a>
+                    <a rel="noopener" href="/go/sft-x-post">View on X ↗</a>
+                </div>
+            </div>
+        </aside>
+    </main>
+    <footer>
+        <div>
+            <a href="/">SHUYAO XU</a>
+            <nav>
+                <a href="/#research">Research</a>
+                <a href="/blog/">Blog</a>
+                <a href="/#experience">Experience</a>
+            </nav>
+            <div class="foot-meta"><p>© 2026 Shuyao Xu</p></div>
+        </div>
+    </footer>
+</body>
+</html>

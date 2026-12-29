@@ -1,4 +1,5 @@
 import os
+import sqlite3
 import subprocess
 import sys
 import threading
@@ -13,12 +14,31 @@ def _run_server(handler):
     return server, thread
 
 
+def _record_slots(path):
+    """Have the pacing database keep every slot it gives out, not only the last."""
+    path.parent.mkdir(parents=True)
+    connection = sqlite3.connect(path)
+    connection.executescript(
+        "CREATE TABLE s2_pacing (key TEXT PRIMARY KEY, last_dispatch INTEGER NOT NULL);"
+        "CREATE TABLE slots (at INTEGER NOT NULL);"
+        "CREATE TRIGGER first AFTER INSERT ON s2_pacing"
+        " BEGIN INSERT INTO slots VALUES (new.last_dispatch); END;"
+        "CREATE TRIGGER later AFTER UPDATE ON s2_pacing"
+        " BEGIN INSERT INTO slots VALUES (new.last_dispatch); END;"
+    )
+    connection.close()
+
+
 def test_independent_provider_processes_share_s2_dispatch_gate(tmp_path):
+    # Intent: processes that share a Semantic Scholar key coordinate their
+    # requests, 1.1 seconds apart. The gate spaces the slots it gives out; how
+    # long a request then takes to arrive is up to the machine, so the time
+    # between two arrivals can be shorter.
     arrivals = []
 
     class Handler(BaseHTTPRequestHandler):
         def do_GET(self):
-            arrivals.append(time.monotonic())
+            arrivals.append(time.time() * 1000)
             self.send_response(200)
             self.send_header("Content-Type", "application/json")
             self.end_headers()
@@ -27,6 +47,8 @@ def test_independent_provider_processes_share_s2_dispatch_gate(tmp_path):
         def log_message(self, format, *args):
             pass
 
+    pacing = tmp_path / "bibcite" / "requests.sqlite3"
+    _record_slots(pacing)
     server, thread = _run_server(Handler)
     url = f"http://127.0.0.1:{server.server_port}/paper"
     script = (
@@ -50,8 +72,13 @@ def test_independent_provider_processes_share_s2_dispatch_gate(tmp_path):
         thread.join()
 
     assert [process.returncode for process in processes] == [0, 0], results
-    assert len(arrivals) == 2
-    assert abs(arrivals[1] - arrivals[0]) >= 1.09
+    connection = sqlite3.connect(pacing)
+    slots = [at for (at,) in connection.execute("SELECT at FROM slots ORDER BY at")]
+    connection.close()
+    assert len(slots) == len(arrivals) == 2
+    assert slots[1] - slots[0] >= 1100
+    # Neither request left before its slot.
+    assert all(arrival >= slot for slot, arrival in zip(slots, sorted(arrivals)))
 
 
 def test_provider_process_does_not_retry_real_429(tmp_path):

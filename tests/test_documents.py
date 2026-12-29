@@ -1,0 +1,399 @@
+"""Citing a blog post or PDF from its address alone.
+
+Intent, from the change request: given only the address of a post or PDF,
+``bibcite`` finds the title, authors and year by itself, first in the document
+and then in public pages about it; every value carries its source, and what
+has no reliable source stays empty and is listed with the places checked.
+"""
+
+import json
+import time
+
+import httpx
+import pytest
+
+from bibcite import sources
+from bibcite.bibfile import load_bib_file
+from bibcite.cli import main
+from bibcite.documents.evidence import ELSEWHERE, INFERRED, ORIGINAL, Document, Found
+from bibcite.documents.lookup import look_up
+from bibcite.documents.webpage import read_web_page
+
+BIG_BLOB = (
+    "https://kevinroose.substack.com/api/v1/file/7087c3ff-0f96-4e38-9e7e-1d0be092d61a.pdf"
+)
+FRONTIER = "https://microsoft.ai/pdf/Frontier-Pre-training-at-Microsoft-AI.pdf"
+RIPPLE = "https://www.ricursive.com/ripple"
+MAI = "https://microsoft.ai/pdf/mai-thinking-1.pdf"
+
+# What a person who opened each document wrote down.
+KNOWN = {
+    "https://worldlabs.ai/blog/atlas-paper": (
+        "Atlas: Autoregressive View Synthesis from Reconstruction to Generation",
+        "{Atlas Team} and Keunhong Park and Justin Johnson and Ben Mildenhall and ",
+        "2026",
+    ),
+    "https://worldlabs.ai/blog/martel": (
+        "Martel: A Persistent 3D World Generator",
+        "{Martel Team} and Zixuan Huang and Shreya Sharma and Mandy Xia and ",
+        "2026",
+    ),
+    "https://worldlabs.ai/blog/rtfm": ("RTFM: A Real-Time Frame Model", "{World Labs}", "2025"),
+    "https://neocognition.io/blog/apprentice-bench": ("ApprenticeBench", "{NeoCognition}", "2026"),
+    "https://neocognition.io/blog/continual-learning-is-world-modeling": (
+        "Continual learning is world modeling",
+        "{NeoCognition}",
+        "2026",
+    ),
+    "https://timxsy.com/blog/frontier-sft/": (
+        "Frontier SFT Recipe: Make SFT Great Again",
+        "Shuyao Xu",
+        "2026",
+    ),
+    "https://sadhikamalladi.github.io/blog/2026/12/16/end-to-end-scaling/": (
+        "How to Fit End-to-End Scaling Laws",
+        "Ziyang Jack Cai and Nicholas Roberts and Sadhika Malladi",
+        "2026",
+    ),
+    "https://www.dwarkesh.com/p/dario-amodei-2": (
+        'Dario Amodei — "We are near the end of the exponential"',
+        "Dwarkesh Patel",
+        "2026",
+    ),
+    "https://www.dwarkesh.com/p/dario-amodei": (
+        r"Dario Amodei (Anthropic CEO) - \$10 Billion Models, OpenAI, Scaling, \& AGI in 2 years",
+        "Dwarkesh Patel",
+        "2023",
+    ),
+    "https://keyu-wang-2002.github.io/blog/open-frontier-pretrain/?lang=zh": (
+        "Notes on Learning Open Frontier Pre-training",
+        "Keyu Wang",
+        "2026",
+    ),
+    "https://hazyresearch.stanford.edu/blog/2026-11-25-platos-key": (
+        "Plato’s Key",
+        "Vivien Cheng and Jerry Liu and Stuart Sul and Yasa Baig and Morris Yau and Chris Ré",
+        "2026",
+    ),
+    "https://www.openathena.ai/blog/delphi/": (
+        "Scaling Laws That Extrapolate 300× past the Fit",
+        "Held, Will",
+        "2026",
+    ),
+    "https://www.openathena.ai/blog/pretraining-speedup/": (
+        "Improving Our LLM Pre-Training Efficiency",
+        "Dial, Larry",
+        "2026",
+    ),
+    "https://goombalab.github.io/blog/2026/compute-efficiency/": (
+        "Evaluate with Cross-Entropy? No, Compute Efficiency!",
+        "Kevin Y. Li",
+        "2026",
+    ),
+    RIPPLE: (
+        "Ripple-65B Preview, a Frontier Open-Weight Model",
+        "{Ricursive Intelligence}",
+        "2026",
+    ),
+    "https://news.aibase.com/zh/news/438047934428652247": (
+        "阶跃星辰张祥雨清华开讲：代码是物理世界的一种表征，Loop 或能补上大模型的有效深度",
+        "{AIBase}",
+        "2026",
+    ),
+    "https://openai.com/index/perplexity-and-intelligence/": (
+        "Perplexity and Intelligence",
+        "Jakub Pachocki",
+        "2026",
+    ),
+    "https://www.anthropic.com/research/measuring-capabilities-pacing-frontier": (
+        "Measuring model capabilities for pacing the frontier",
+        "Jared Kaplan",
+        "2026",
+    ),
+    "https://www.sophielwang.com/prh-debates.pdf": (
+        "Debates of the Platonic Representation Hypothesis",
+        "Sophie L. Wang and R. Preston Hess and Brian Cheung and Phillip Isola",
+        "2026",
+    ),
+    FRONTIER: ("Frontier Pre-training at Microsoft AI", "{Microsoft AI}", "2026"),
+    MAI: (
+        "MAI-Thinking-1: Building a Hill-Climbing Machine",
+        "{The Microsoft AI Team}",
+        "2026",
+    ),
+    BIG_BLOB: ("The Big Blob of Compute Hypothesis", "Dario Amodei", "2017"),
+}
+
+
+def cite(capsys, url: str) -> tuple[int, dict]:
+    code = main(["get", "--json", url])
+    return code, json.loads(capsys.readouterr().out)
+
+
+@pytest.mark.parametrize("url", KNOWN)
+def test_the_address_alone_gives_title_author_and_year(saved_web, capsys, url):
+    code, report = cite(capsys, url)
+    title, author, year = KNOWN[url]
+    fields = report["evidence"]["fields"]
+    assert code == 0 and report["missing"] == []
+    assert fields["title"]["value"] == title
+    assert fields["year"]["value"] == year
+    found = fields["author"]["value"]
+    # The two team lists run to dozens of names.
+    assert found.startswith(author) if author.endswith(" and ") else found == author
+    assert all(fields[name]["source"] for name in ("title", "author", "year"))
+
+
+def test_a_value_from_elsewhere_names_the_page_and_its_words(saved_web, capsys):
+    _, report = cite(capsys, BIG_BLOB)
+    fields = report["evidence"]["fields"]
+    post = "https://kevinroose.substack.com/p/the-essay-that-started-the-ai-race"
+    assert {f["from"] for f in fields.values()} == {ELSEWHERE}
+    assert {f["url"] for f in fields.values()} == {post}
+    assert "by Dario Amodei" in fields["author"]["quote"]
+    assert "a 2017 internal research memo" in fields["year"]["quote"]
+
+    _, report = cite(capsys, FRONTIER)
+    fields = report["evidence"]["fields"]
+    assert (fields["title"]["from"], fields["year"]["from"]) == (ORIGINAL, ELSEWHERE)
+    assert fields["year"]["url"] == (
+        "https://microsoft.ai/news/frontier-pre-training-at-microsoft-ai/"
+    )
+
+    _, report = cite(capsys, RIPPLE)
+    fields = report["evidence"]["fields"]
+    assert fields["year"]["from"] == INFERRED
+    # Both sides of the publication are named, so that a reader can check them.
+    assert "2026-11-04" in fields["year"]["quote"]
+    assert "news.ycombinator.com/item?id=50369925" in fields["year"]["quote"]
+    # The page names nobody, and the report says that the site stands in.
+    assert fields["author"]["stand_in"] is True
+
+
+def test_without_a_reliable_source_a_field_stays_empty_and_is_explained(saved_web, capsys):
+    saved_web.forget("sitemap", "robots")
+    code, report = cite(capsys, FRONTIER)
+    year = report["evidence"]["fields"]["year"]
+    assert code == 0 and report["missing"] == ["year"]
+    assert year["status"] == "not_read" and "value" not in year
+    places = " ".join(c["place"] for c in year["checked"])
+    for expected in ("first page", "BibTeX", "properties", "feed", "home page", "sitemap", "Hacker News"):
+        assert expected in places
+    assert "year" not in report["bibtex"]
+    assert "XXXX" in report["key"]
+    assert "do not guess" in report["next_step"] and "--bibtex" in report["next_step"]
+
+
+def test_a_document_without_any_title_fails_with_what_was_checked(saved_web, capsys):
+    saved_web.forget("/feed")
+    code, report = cite(capsys, BIG_BLOB)
+    assert code == 2 and report["action"] == "failed"
+    assert report["missing"] == ["title", "author", "year"]
+    checked = report["evidence"]["fields"]["title"]["checked"]
+    assert checked[0]["result"] == "the page is a picture without text"
+    assert report["next_step"]
+
+
+def test_an_arxiv_pdf_on_another_site_takes_its_authors_from_arxiv(
+    saved_web, capsys, monkeypatch
+):
+    # The first page sets its 68 names in columns that no reader can tell
+    # apart, but its margin carries the arXiv id.
+    url = "https://example.org/papers/llama2.pdf"
+    saved_web.files[url] = "llama-2.pdf"
+    _, report = cite(capsys, url)
+    author = report["evidence"]["fields"]["author"]
+    assert author["value"].startswith("Hugo Touvron and Louis Martin and Kevin Stone and ")
+    assert len(author["value"].split(" and ")) == 68
+    assert author["from"] == ELSEWHERE
+    assert author["url"] == "https://arxiv.org/abs/2307.09288"
+
+    saved_web.forget("arxiv.org")
+    # arXiv is asked three times, with pauses that prove nothing here.
+    monkeypatch.setattr(sources, "_sleep", lambda delay: None)
+    _, report = cite(capsys, url)
+    assert report["missing"] == ["author"]
+    assert "Hugo Touvron" in report["evidence"]["fields"]["author"]["clues"][0]
+
+
+def test_a_report_with_its_own_citation_keeps_type_and_institution(saved_web, capsys):
+    _, report = cite(capsys, MAI)
+    assert report["bibtex"].startswith("@techreport{")
+    assert "institution = {Microsoft AI}" in report["bibtex"]
+    assert "title = {MAI-Thinking-1: Building a Hill-Climbing Machine}" in report["bibtex"]
+
+
+def test_a_subtitle_is_no_author(saved_web, capsys):
+    # "The Decade Ahead" stands where most reports print their authors.
+    _, report = cite(
+        capsys,
+        "https://situational-awareness.ai/wp-content/uploads/2024/06/situationalawareness.pdf",
+    )
+    fields = report["evidence"]["fields"]
+    assert fields["title"]["value"] == "Situational Awareness"
+    assert fields["author"]["value"] == "Leopold Aschenbrenner"
+    assert fields["year"]["value"] == "2024"
+
+
+def test_joined_letters_in_an_old_pdf_are_read(saved_web, capsys):
+    # The file has a code of its own for "fi", so the title read "Simpli\x02ed".
+    _, report = cite(
+        capsys,
+        "https://static.googleusercontent.com/media/research.google.com/en//archive/"
+        "mapreduce-osdi04.pdf",
+    )
+    fields = report["evidence"]["fields"]
+    assert fields["title"]["value"] == "MapReduce: Simplified Data Processing on Large Clusters"
+    assert fields["author"]["value"] == "Jeffrey Dean and Sanjay Ghemawat"
+    # It says December 2004 nowhere.
+    assert report["missing"] == ["year"]
+
+
+def test_a_date_beside_the_link_on_the_home_page_dates_the_document(saved_web):
+    document = Document(url="https://www.sophielwang.com/prh-debates.pdf", kind="PDF")
+    document.fill("title", Found("Debates of the Platonic Representation Hypothesis", "typed"))
+    document.fill("author", Found("Sophie L. Wang", "typed"))
+    look_up(document)
+    assert document.value("year") == "2026"
+    assert document.facts["year"].url == "https://www.sophielwang.com/"
+
+
+def test_the_site_feed_dates_its_own_post(saved_web, capsys):
+    # The page shows no date, as when a script writes it; its feed has one.
+    url = "https://example.org/notes/looms"
+    saved_web.answers[url] = httpx.Response(
+        200, html="<html><head><title>On Looms</title></head><body><p>By Ada Lovelace</p></body></html>"
+    )
+    saved_web.answers["https://example.org/feed"] = httpx.Response(
+        200,
+        content=(
+            "<rss><channel><item><title>On Looms</title>"
+            "<link>https://example.org/notes/looms/</link>"
+            "<pubDate>Tue, 04 Feb 2025 09:00:00 GMT</pubDate></item></channel></rss>"
+        ),
+    )
+    _, report = cite(capsys, url)
+    year = report["evidence"]["fields"]["year"]
+    assert (year["value"], year["from"]) == ("2025", ELSEWHERE)
+    assert year["url"] == "https://example.org/feed"
+
+
+def test_plain_get_prints_only_the_entry(saved_web, capsys):
+    assert main(["get", MAI]) == 0
+    out = capsys.readouterr().out
+    assert out.startswith("@techreport{") and out.rstrip().endswith("}")
+
+
+# --- opening the address -------------------------------------------------------
+
+
+@pytest.mark.parametrize("status", [400, 403])
+def test_a_site_that_refuses_browsers_is_asked_by_our_own_name(saved_web, capsys, status):
+    # microsoft.ai answers 403 to a browser's name and 200 to curl or bibcite;
+    # ai.meta.com does the same with 400.
+    saved_web.refuse_browsers = {"microsoft.ai": status}
+    code, _ = cite(capsys, MAI)
+    assert code == 0
+    assert saved_web.asked.count(MAI) == 2
+
+
+def test_a_file_behind_a_signed_redirect_is_cited_by_its_lasting_address(saved_web, capsys):
+    signed = "https://substack-post-files.s3.amazonaws.com/7087c3ff.pdf?X-Amz-Expires=3600"
+    saved_web.files[signed] = saved_web.files.pop(BIG_BLOB)
+    saved_web.answers[BIG_BLOB] = httpx.Response(302, headers={"location": signed})
+    _, report = cite(capsys, BIG_BLOB)
+    assert report["evidence"]["url"] == BIG_BLOB
+    assert f"url = {{{BIG_BLOB}}}" in report["bibtex"]
+
+
+def test_an_address_that_does_not_open_says_whether_to_try_again(saved_web, capsys):
+    gone, busy = "https://example.org/gone", "https://example.org/busy"
+    saved_web.answers[busy] = httpx.Response(503)
+    code, report = cite(capsys, gone)
+    assert code == 2 and "404" in report["reason"]
+    code, report = cite(capsys, busy)
+    assert code == 3 and "again" in report["next_step"]
+
+
+def test_a_post_that_leads_to_the_list_of_posts_is_not_cited(saved_web, capsys):
+    # cohere.com/blog/command-r now does, and was cited as "The Cohere Blog".
+    saved_web.answers["https://example.org/blog/looms"] = httpx.Response(
+        308, headers={"location": "/blog"}
+    )
+    saved_web.answers["https://example.org/blog"] = httpx.Response(
+        200, html="<title>The Example Blog</title>"
+    )
+    code, report = cite(capsys, "https://example.org/blog/looms")
+    assert code == 2 and "list of posts at https://example.org/blog" in report["reason"]
+    code, report = cite(capsys, "https://example.org/blog")
+    assert code == 0 and report["evidence"]["fields"]["title"]["value"] == "The Example Blog"
+
+
+def test_a_long_page_without_a_date_is_read_at_once():
+    # Five of the addresses above never came back: the page was searched with
+    # regular expressions that took up to 37 seconds for each missing tag.
+    line = '<div><a href="/p/{0}">A post</a><meta itemprop="position" content="{0}">'
+    page = "<title>A Long Page</title>" + "".join(line.format(n) for n in range(40_000))
+    started = time.monotonic()
+    document = read_web_page("https://example.org/long", page)
+    assert document.value("title") == "A Long Page"
+    assert document.missing == ["author", "year"]
+    assert time.monotonic() - started < 10
+
+
+# --- adding the entry ------------------------------------------------------------
+
+
+def add(capsys, path, url: str, *options: str) -> tuple[int, dict]:
+    code = main(["add", "--no-tidy", str(path), url, *options])
+    return code, json.loads(capsys.readouterr().out)
+
+
+def test_adding_twice_says_what_was_read_and_what_disagrees(saved_web, capsys, tmp_path):
+    # The entry as a person left it: a title made of the file's name, an
+    # author found by hand, no year.
+    path = tmp_path / "refs.bib"
+    path.write_text(
+        "@misc{amodei,\n  title = {7087c3ff-0f96-4e38-9e7e-1d0be092d61a.pdf},\n"
+        f"  author = {{Amodei, Dario}},\n  url = {{{BIG_BLOB}}}\n}}\n"
+    )
+    code, report = add(capsys, path, BIG_BLOB)
+    (entry,) = load_bib_file(path).entries
+    assert (code, report["action"], report["key"]) == (0, "filled", "amodei")
+    assert report["filled"] == ["year"] and entry["year"] == "2017"
+    assert entry["title"] == "7087c3ff-0f96-4e38-9e7e-1d0be092d61a.pdf"
+    assert entry["author"] == "Amodei, Dario"
+    assert report["conflicts"] == [
+        {
+            "field": "title",
+            "in_file": "7087c3ff-0f96-4e38-9e7e-1d0be092d61a.pdf",
+            "found": "The Big Blob of Compute Hypothesis",
+        }
+    ]
+    assert "--replace" in report["next_step"]
+
+    code, report = add(capsys, path, BIG_BLOB, "--replace")
+    (entry,) = load_bib_file(path).entries
+    assert report["action"] == "replaced" and entry["ID"] == "amodei"
+    assert entry["title"] == "The Big Blob of Compute Hypothesis"
+    assert entry["author"] == "Amodei, Dario"
+
+
+def test_an_entry_survives_its_page_going_away(saved_web, capsys, tmp_path):
+    path = tmp_path / "refs.bib"
+    path.write_text(f"@misc{{ripple, title = {{Ripple}}, year = {{2026}}, url = {{{RIPPLE}}}}}\n")
+    before = path.read_text()
+    saved_web.forget("ricursive")
+    code, report = add(capsys, path, RIPPLE + "/")
+    assert (code, report["action"], report["key"]) == (0, "exists", "ripple")
+    assert "could not be read" in report["warning"]
+    assert path.read_text() == before
+
+
+def test_two_documents_never_share_a_key(saved_web, capsys, tmp_path):
+    # LaTeX keeps one of two entries under one key and drops the other.
+    path = tmp_path / "refs.bib"
+    path.write_text("@misc{li2026evaluate, title = {Another Work}, author = {Li, Ada}, year = {2026}}\n")
+    _, report = add(capsys, path, "https://goombalab.github.io/blog/2026/compute-efficiency/")
+    assert report["key"] == "li2026evaluateb"
+    assert [e["ID"] for e in load_bib_file(path).entries] == ["li2026evaluate", "li2026evaluateb"]

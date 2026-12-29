@@ -1,3 +1,4 @@
+import sys
 from pathlib import Path
 
 from bibcite import bibfile as bibfile_module
@@ -87,3 +88,37 @@ def test_tidy_command_downloads_through_npx_when_not_installed(monkeypatch):
     monkeypatch.setattr(bibfile_module.shutil, "which", which)
 
     assert bibfile_module.tidy_command() == ["npx", "--yes", "bibtex-tidy"]
+
+
+# What bibtex-tidy 1.16.1 does with --strip-enclosing-braces, field by field.
+STRIP_BRACES = """
+import re, sys
+path = sys.argv[1]
+text = open(path).read()
+assert "--strip-enclosing-braces" in sys.argv
+text = re.sub(r"(?m)^( *\\w+ *= *)\\{\\{([^{}]*)\\}\\}", r"\\1{\\2}", text)
+open(path, "w").write(text)
+"""
+
+
+def test_formatting_keeps_an_organization_apart_from_a_person(tmp_path, monkeypatch):
+    # Intent: a page that names no author is attributed to its site, and must
+    # print as "World Labs"; formatting made a person of it, "W. Labs".
+    formatter = tmp_path / "strip.py"
+    formatter.write_text(STRIP_BRACES)
+    monkeypatch.setattr(
+        bibfile_module, "tidy_command", lambda: [sys.executable, str(formatter)]
+    )
+    bib = tmp_path / "refs.bib"
+    bib.write_text(
+        "@misc{labs2025rtfm,\n  author = {{World Labs}},\n  title = {{RTFM}},\n}\n\n"
+        "@misc{team2026atlas,\n  author = {{Atlas Team} and Justin Johnson},\n  title = {Atlas},\n}\n\n"
+        "@misc{lovelace,\n  author = {Ada Lovelace},\n  title = {Notes},\n}\n"
+    )
+    for _ in range(2):
+        assert bibfile_module.run_tidy(bib)
+        entries = {e["ID"]: e for e in load_bib_file(bib).entries}
+        assert entries["labs2025rtfm"]["author"] == "{World Labs}"
+        assert entries["labs2025rtfm"]["title"] == "RTFM"
+        assert entries["team2026atlas"]["author"] == "{Atlas Team} and Justin Johnson"
+        assert entries["lovelace"]["author"] == "Ada Lovelace"

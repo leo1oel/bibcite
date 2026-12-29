@@ -1,0 +1,48 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<title>Plato’s Key · Hazy Research</title><meta content="Plato’s Key" property="og:title">
+</head><body><div id="__next"><div><nav><div><div><div><a href="/">Hazy Research</a></div><div><a href="/people">People</a><a href="/blog">Blog</a></div></div></div></nav><main><div><div><p class="Post_date__B7bMG">Nov 25, 2026 · 8 min read</p><h1 class="Post_title__H6bPg">Plato’s Key</h1><p><a href="https://x.com/viviencheng__">Vivien Cheng</a>, <a href="https://jerrywliu.github.io/">Jerry Liu</a>, <a href="https://stuartsul.com/">Stuart Sul</a>, <a href="https://www.linkedin.com/in/yasab/">Yasa Baig</a>, <a href="https://morrisyau.com/">Morris Yau</a>, <a href="https://cs.stanford.edu/~chrismre/">Chris Ré</a></p></div><div class="Post_content__JuwtT"><div>
+<div>
+<p><a href="https://hazyresearch.stanford.edu/platos-key">Paper<span>↗</span></a><a href="https://github.com/HazyResearch/platos-key">Code<span>↗</span></a><a href="https://discord.gg/c4Rd4dSf33">Discord<span>↗</span></a></p></div>
+<p>The <a href="https://arxiv.org/abs/2405.07987">Platonic Representation Hypothesis</a> (PRH) posits that neural networks converge
+toward a shared representation of reality. Prior work shows that separately trained models learn <a href="https://arxiv.org/abs/1905.00414">geometrically similar</a> representations, but similar does not mean <em>interchangeable</em>. <strong>Can one LLM use another’s representations in place of its own, without gradient descent?</strong></p>
+<p>Yes, and the map is surprisingly simple. A <strong>rotation and one global scale</strong>, fit in closed form, let one LLM use another’s representations. We demonstrate this on factual recall across 12 base LLMs from eight families (<span>1.5B–27B</span> parameters).</p>
+<p>For example, a <em>recipient</em> LLM prompted with “The capital of Germany is” answers “Berlin”. We take a <em>donor</em> LLM’s hidden state at “France”, rotate and scale it, and swap it in for the recipient’s state at “Germany”. The recipient’s answer flips to “Paris” (<a href="#mx">Fig. 1</a>).</p>
+<figure id="mx">
+<div>
+<button type="button"><span>1</span>Extract</button>
+<button type="button"><span>2</span>Map</button>
+<button type="button"><span>3</span>Swap</button>
+</div>
+<div>
+<p><strong>Extract.</strong> Take the donor’s hidden state at “France”.</p>
+</div>
+<figcaption><strong>Figure 1.</strong> Transferring a representation between LLMs. We swap a single hidden state. Tokens run left to right, layers bottom to top.</figcaption>
+</figure>
+<p>Our main findings:</p>
+<ol>
+<li><a href="#transfer"><strong>Rotations transfer factual representations across LLMs.</strong></a> Our map achieves a median transfer accuracy of 40.3%, compared to 56.5% when we swap in the recipient’s own “France” state (<em>self-swap</em>; <a href="#fig3">Fig. 2a</a>). More flexible maps (e.g., ridge regression) rarely transfer better.</li>
+<li><a href="#compression-and-chaining"><strong>Rotations chain across LLMs and work in lower dimensions.</strong></a> A chain of rotations (A → B → C) retains a median 97.9% of a direct rotation’s accuracy (A → C; <a href="#fig5">Fig. 4a</a>). A rotation using just 256 principal components per LLM retains a median 88.6% of a full rotation’s accuracy (<a href="#fig5">Fig. 4b</a>).</li>
+<li><a href="#dark-memories"><strong>Rotations unlock dark memories in another LLM.</strong></a> A rotated donor state recovers 24.5% of the recipient’s dark memories, facts it stores but fails to recall (<a href="#fig6">Fig. 5</a>). This suggests that factual recall can fail because of an ineffective representation rather than missing knowledge in the LLM’s weights.</li>
+</ol>
+<p>These findings point toward a shared, lower-dimensional structure across LLMs (<a href="#ss">Fig. 6</a>), opening up <a href="#conclusion">new research directions</a> such as latent communication.</p>
+<h2 id="transfer"><span>1</span>Rotations transfer factual representations</h2>
+<p>Factual recall in LLMs resembles a <a href="https://arxiv.org/abs/2012.14913">key–value lookup</a>: early-to-middle layers build a <a href="https://arxiv.org/abs/2202.05262">key</a> at the last subject token (“France”), which later layers use to retrieve the <a href="https://arxiv.org/abs/2304.14767">value</a> (“Paris”) from the weights. We <strong>swap the key</strong> rather than the value, leaving the recipient’s later layers to retrieve the answer. If this single hidden-state swap changes the answer to “Paris”, the representation has transferred.</p>
+<ul>
+<li><strong>Other maps rarely beat our rotation</strong> (<a href="#fig3">Fig. 2b</a>). At the same swap layers (<span>ℓ</span><sub>A</sub>, <span>ℓ</span><sub>B</sub>), <a href="https://arxiv.org/abs/1309.4168">ridge regression</a> without rescaling, a <a href="https://github.com/artetxem/vecmap">whitened rotation</a>, and a <a href="https://arxiv.org/abs/2503.04429">trained MLP</a> significantly outperform our rotation in only 2.8% of comparisons. Rescaling makes ridge regression competitive, while a least-squares scale never significantly improves transfer accuracy. Both suggest that keeping the recipient’s usual scale matter …<a href="https://arxiv.org/abs/1805.11222">Wasserstein Procrustes</a> achieves a median 89.2% of our rotation’s accuracy.</li>
+<li><strong>Geometric similarity does not guarantee functional transfer.</strong> We use <a href="https://arxiv.org/abs/2405.07987">mutual nearest-neighbor similarity</a> (mKNN), the primary metric in the <a href="https://arxiv.org/abs/2405.07987">PRH</a> paper, to select swap layers. On the same validation set, selecting layers by mKNN yields a median transfer accuracy of 27.5%, about two-thirds of what selecting by transfer accuracy achieves. mKNN peaks within the first 5% of the recipient’s depth  …</li>
+</ul>
+<p>So far, we have used rotations to change what an LLM recalls, but could we also use this shared geometry to rescue failed recall? <a href="https://arxiv.org/abs/2503.15299">Prior work</a> shows that LLMs store facts they fail to recall, which we call <strong>dark memories</strong>. As a proof of concept, we use a rotated key from another LLM to unlock them (<a href="#fig6">Fig. 5</a>).</p>
+<h2 id="citation">Citation</h2>
+<p>If you build on this work, please cite:</p>
+<div>
+  <div class="cite-head">
+    <span>BibTeX</span>
+    <button id="pk-cite-copy" type="button">
+      <span>Copy</span>
+    </button>
+  </div>
+  <pre><code id="pk-bibtex"><span>@misc{cheng2026platoskey,</span><span>  title={{Plato's Key: The Shared Geometry of Language Models}},</span><span>  author={Vivien Cheng and Jerry Liu and Stuart H. Sul and Yasa Baig and Morris Yau and Christopher R{\'e}},</span><span>  year={2026},</span><span>  eprint={2612.33762},</span><span>  archivePrefix={arXiv},</span><span>  primaryClass={cs.LG},</span><span>  url={https://arxiv.org/abs/2612.33762}</span><span>}</span></code></pre>
+</div>
+</div></div></div></main><div><div><div>Made by Hazy Research. <a href="https://hazyresearch.stanford.edu">Learn more about the lab ↗</a></div></div></div></div></div><script type="application/json">{"props": {"pageProps": {"title": "Plato’s Key", "author": "<a href=\"https://x.com/viviencheng__\">Vivien Cheng</a>, <a href=\"https://jerrywliu.github.io/\">Jerry Liu</a>, <a href=\"https://stuartsul.com/\">Stuart Sul</a>, <a href=\"https://www.linkedin.com/in/yasab/\">Yasa Baig</a>, <a href=\"https://morrisyau.com/\">Morris Yau</a>, <a href=\"https://cs.stanford.edu", "date": "2026-11-25", "description": "A rotation and one global scale, fit in closed form, let one LLM use another’s representations. We test the Platonic Representation Hypothesis on factual recall across 12 LLMs.", "readingTime": "8 min read", "published": true, "slug": "2026-11-25-platos-key", "html": "var Component=(()=>{var x=Object.create;var r=Object.defineProperty;var k=Object.getOwnPropertyDescriptor;var b=Object.getOwnPropertyNames;var v=Object.getPrototypeOf,w=Object.prototype.hasOwnProperty;var s=e=>r(e,\"__esModule\",{value:!0});var o=(e,t)=>()=>(t||e((t={exports:{}}).exports,t),t.exports)"}, "__N_SSG": true}, "page": "/blog/[slug]", "query": {"slug": "2026-11-25-platos-key"}, "buildId": "aE4bkafBxmCSv-MP2fp00", "isFallback": false, "gsp": true, "scriptLoader": []}</script>
+</body></html>
