@@ -1,6 +1,6 @@
 ---
 name: bibcite
-description: Manage paper citations and .bib files through the bibcite CLI instead of hand-editing them. Use whenever a task involves adding a paper reference or \cite, resolving an arXiv ID, arXiv DOI, DOI, or title to BibTeX, cleaning or checking a bibliography, deduplicating entries, or upgrading arXiv preprints to published records.
+description: Manage paper citations and .bib files through the bibcite CLI instead of hand-editing them. Use whenever a task involves adding a paper reference or \cite, resolving an arXiv ID, arXiv DOI, DOI, or title to BibTeX, citing a blog post, web page, or PDF by its address, cleaning or checking a bibliography, deduplicating entries, or upgrading arXiv preprints to published records.
 compatibility: Requires bibcite or uv, network access for paper resolution, and Node.js with npx for automatic formatting.
 ---
 
@@ -14,7 +14,7 @@ If `bibcite` is not on `PATH`, install it with `uv tool install bibcite-cli`, th
 ## Choose the command
 
 ```bash
-bibcite add refs.bib <arXiv ID | arXiv URL | arXiv DOI | DOI | title>
+bibcite add refs.bib <arXiv ID | arXiv URL | arXiv DOI | DOI | title | web page or PDF address>
 bibcite add refs.bib --bibtex '<complete BibTeX entry>'
 bibcite add refs.bib --from queries.txt
 bibcite add refs.bib <query> --replace
@@ -28,7 +28,7 @@ bibcite fix refs.bib
 ```
 
 Use `get` only to preview a paper without changing a bibliography.
-Use `add` for one paper, and pass an arXiv ID, an arXiv DOI such as `10.48550/arXiv.1706.03762`, a standard DOI, or an exact title.
+Use `add` for one paper, and pass an arXiv ID, an arXiv DOI such as `10.48550/arXiv.1706.03762`, a standard DOI, an exact title, or the address of a blog post, web page, or PDF.
 Use `--from` for multiple papers because one process shares source throttling state and tidies the file once.
 Use `--replace` only when the resolved paper should overwrite an automatically matched entry.
 Use `--key` when title drift prevents automatic matching and a specific existing citation key must be replaced.
@@ -50,9 +50,32 @@ Treat these `action` values as successful outcomes:
 - `added` means a new entry was written.
 - `exists` means the paper was already present and no duplicate was added.
 - `upgraded` means a preprint was replaced by its published record while keeping the existing key.
+- `filled` means an entry that already cites this web page or PDF gained the fields listed under `filled`.
 - `replaced` means an explicitly targeted entry was overwritten while keeping its existing key.
 
 For batch commands, inspect every item in `results` because one failed query does not invalidate successful entries.
+
+## Cite a web page or PDF
+
+Run `bibcite add refs.bib <address>` with the address alone.
+`bibcite` reads the document and then looks for what it leaves out in public pages, so do not search first or prepare the fields yourself.
+Then read three keys of the JSON result:
+
+1. `missing` lists which of title, author, and year have no reliable source.
+   Do not guess them.
+   `evidence.fields.<name>.checked` lists the places already tried, and `clues` holds hints that prove nothing by themselves.
+   Report the missing field to the user, or fill it with the command in `next_step` when you find a page that states it.
+2. `conflicts` lists fields where the file and the document disagree, as `in_file` and `found`.
+   The file kept its own value.
+   Leave it unless the user prefers the document's value, then run the command in `next_step`.
+3. `next_step` is present when something is left to do and says what, including the command.
+
+For every value, `evidence.fields.<name>` gives `source`, `url`, and `from`.
+`original` means the document states it, `elsewhere` means another public page does, and `inferred` means it follows from dated records or from the address.
+Tell the user about every `elsewhere` and `inferred` value and its `url`, because the document itself does not state it.
+`stand_in: true` on the author means the document names nobody and the site's name takes that place.
+
+Running the same command again is safe: a value in the file is never overwritten without `--replace`.
 
 ## Handle publication uncertainty
 
@@ -77,6 +100,7 @@ Submit the complete updated entry through `--bibtex` and target its existing key
   Inspect `problems`, `remaining_problems`, and `tidied` before deciding what to do next.
 - Exit code `2` means the paper or requested entry was not found.
   Ask for a stronger identifier, preferably an arXiv ID or DOI, instead of fabricating an entry.
+  For a web page or PDF address, follow `next_step` in the JSON result.
 - Exit code `3` means publication sources or an internal tool failed.
   Retry later and never fall back to hand-editing the bibliography.
 

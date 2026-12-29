@@ -5,7 +5,7 @@
 <h1 align="center">bibcite</h1>
 
 <p align="center">
-  Turn an arXiv ID, DOI, paper title, or web page into clean BibTeX, then keep the whole bibliography normalized and deduplicated.
+  Turn an arXiv ID, DOI, paper title, web page, or PDF address into clean BibTeX, then keep the whole bibliography normalized and deduplicated.
 </p>
 
 <p align="center">
@@ -92,8 +92,8 @@ uvx --from bibcite-cli bibcite get "Attention is all you need"
 
 ## What it handles
 
-- It accepts arXiv IDs and URLs, arXiv DOIs such as `10.48550/arXiv.1706.03762`, standard DOIs, paper titles, and the URL of a web page.
-- A web page is cited from what the page says about itself, because no index carries blog posts, documentation, or standards. The entry is `@misc` with `howpublished = {\url{...}}`, which every conference `.bst` prints; `@online` is biblatex-only and would be dropped. A page with no byline is attributed to its site, and a page with no date takes the year from its own URL when it has one there.
+- It accepts arXiv IDs and URLs, arXiv DOIs such as `10.48550/arXiv.1706.03762`, standard DOIs, paper titles, and the address of a web page or PDF.
+- It cites blog posts, documentation, and reports that no index carries from what they say about themselves, looks up what they leave out, and names the source of every value; see [Cite a web page or PDF](#cite-a-web-page-or-pdf).
 - It searches for a published version before falling back to an arXiv preprint, and it reports when source outages make that check incomplete.
 - It canonicalizes journal, conference, and workshop names against the bundled venue table, including year-sensitive names such as NIPS and NeurIPS.
 - It assigns the correct BibTeX entry type and field, such as `@inproceedings` with `booktitle` or `@article` with `journal`.
@@ -113,6 +113,65 @@ uvx --from bibcite-cli bibcite get "Attention is all you need"
 | `bibcite tidy <file>` | Apply the canonical `bibtex-tidy` formatting rules. |
 | `bibcite fix <file>` | Upgrade preprints, tidy the file, and run the checks in one command. |
 | `bibcite remove <file> <key>` | Remove an entry by citation key. |
+
+### Cite a web page or PDF
+
+Give `bibcite` the address and nothing else:
+
+```bash
+bibcite add references.bib https://microsoft.ai/pdf/Frontier-Pre-training-at-Microsoft-AI.pdf
+```
+
+It reads the document first: a page's metadata, its own BibTeX, and the date and byline around its title; a PDF's first page, properties, and printed BibTeX.
+If the title, author, or year is still missing, it looks for up to 18 seconds in public pages about that document: arXiv's record when the PDF carries an arXiv stamp, the site's feed, its home page, and the page that announces the file.
+As a last resort it infers the year from dated records on both sides of the publication, such as the newest arXiv paper it cites or the day its model appeared on Hugging Face, and its first submission to Hacker News, and only when both fall in the same year.
+That search sends the document's address, without its query string, to Hacker News.
+A field without a reliable source stays empty.
+
+The JSON result says where each value comes from and what is left to do (shortened here):
+
+```json
+{
+  "action": "added",
+  "key": "ai2026frontier",
+  "missing": [],
+  "conflicts": [],
+  "evidence": {
+    "document": "PDF",
+    "fields": {
+      "title": {
+        "status": "read",
+        "value": "Frontier Pre-training at Microsoft AI",
+        "from": "original",
+        "source": "PDF properties"
+      },
+      "year": {
+        "status": "read",
+        "value": "2026",
+        "from": "elsewhere",
+        "source": "the page that announces it, “Frontier Pre-training at Microsoft AI”: the page's own BibTeX",
+        "url": "https://microsoft.ai/news/frontier-pre-training-at-microsoft-ai/"
+      }
+    }
+  }
+}
+```
+
+| Key | Meaning |
+| --- | --- |
+| `status` | `read`: a value was found. `not_read`: none was. `conflict`: the value found differs from the one in the file. |
+| `from` | `original`: the document says so. `elsewhere`: another public page says so. `inferred`: worked out from dated records or from the address. |
+| `stand_in` | The document names no author, so the site's name takes that place. |
+| `checked` | For a field that was not read, every place that was looked at and what it had. |
+| `clues` | Hints for a person to follow, never written into the entry. |
+| `next_step` | What to do about missing or conflicting fields, including the command to run. |
+
+Adding an address that the file already cites never changes or drops a value there.
+Empty fields are filled, and values that differ are listed under `conflicts` as `in_file` and `found`; pass `--replace` to take the document's values.
+If the address cannot be read now, an existing entry is left as it is.
+
+An entry is `@misc` with `howpublished = {\url{...}}`, which every conference `.bst` prints, because `@online` is biblatex-only and would be dropped.
+A PDF whose own BibTeX says `@techreport` keeps that type and its `institution`.
 
 ### Common workflows
 
@@ -189,10 +248,11 @@ This keeps their output easy to parse from scripts and agents.
 | --- | --- |
 | `0` | The command completed successfully. |
 | `1` | A file, lint, or formatting problem remains. |
-| `2` | The paper or requested entry could not be found. |
+| `2` | The paper, web page, or requested entry could not be found or read. |
 | `3` | Publication sources or an internal tool failed. |
 
 Agents should call `bibcite add <file> <query>` and use the returned `key` in `\cite{...}`.
+For a web page or PDF they should also read `missing`, `conflicts`, and `next_step`, and never fill a missing field with a guess.
 They should never modify `.bib` entries directly because doing so bypasses deduplication, venue normalization, and stable-key handling.
 
 ## Development
