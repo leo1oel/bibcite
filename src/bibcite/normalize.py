@@ -92,13 +92,27 @@ def first_significant_word(title: str) -> str:
     return words[0] if words else "paper"
 
 
+def closing_brace(text: str, start: int, limit: int) -> int:
+    """Index of the brace that closes the one at ``start``, or -1."""
+    depth = 0
+    for i in range(start, min(len(text), limit)):
+        c = text[i]
+        if c == "{":
+            depth += 1
+        elif c == "}":
+            depth -= 1
+            if depth == 0:
+                return i
+    return -1
+
+
 def first_author_last_name(author_field: str) -> str:
     """Last name of the first author from a BibTeX author field.
 
     Handles both "First Last and ..." and "Last, First and ..." forms.
     """
     # "\}*": an "and" closing a braced name splits as it does unbraced, so that
-    # braces never change a key.
+    # braced and unbraced entries of one work still match.
     first = re.split(r"\s+and\}*\s+", author_field.strip(), flags=re.I)[0].strip()
     first = first.strip("{}")
     if "," in first:
@@ -248,10 +262,20 @@ def fix_pages(pages: str) -> str:
 
 
 def make_key(author_field: str, year: str | int, title: str) -> str:
-    """Deterministic citation key: <lastname><year><firstword>.
+    """Deterministic citation key: <lastname or organization><year><firstword>.
 
     Same scheme as PaperMemory (e.g. vaswani2017attention). Note that when
     bibtex-tidy runs with --generate-keys it takes precedence; this is the
     fallback/default key.
     """
-    return f"{first_author_last_name(author_field)}{year}{first_significant_word(title)}"
+    first = re.split(r"\s+and\s+", author_field.strip(), flags=re.I)[0]
+    # One braced group is an organization and is spelled whole. Apps that key a
+    # supplied entry without bibcite use this same test for "one group"; a looser
+    # or stricter one would give one paper two keys.
+    # Matching entries still goes by first_author_last_name: a file may hold the
+    # same organization unbraced.
+    if first.startswith("{") and closing_brace(first, 0, len(first)) == len(first) - 1:
+        name = mini_hash(first) or "anon"
+    else:
+        name = first_author_last_name(author_field)
+    return f"{name}{year}{first_significant_word(title)}"
