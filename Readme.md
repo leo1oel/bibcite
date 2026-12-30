@@ -123,10 +123,20 @@ bibcite add references.bib https://microsoft.ai/pdf/Frontier-Pre-training-at-Mic
 ```
 
 It reads the document first: a page's metadata, its own BibTeX, and the date and byline around its title; a PDF's first page, properties, and printed BibTeX.
-If the title, author, or year is still missing, it looks for up to 18 seconds in public pages about that document: arXiv's record when the PDF carries an arXiv stamp, the site's feed, its home page, and the page that announces the file.
+A page that shows no text until a browser runs its scripts gives no title of its own, a label such as "Technical Report" is never taken for an author, and a copy of an arXiv record (alphaXiv, for one) is dated by the arXiv id rather than its latest version.
+If the title, author, or year is still missing, it looks for up to 18 seconds in public pages about that document: arXiv's record when the PDF carries an arXiv stamp, the website a PDF prints for itself when that page links the file, the site's feed, its home page, and the page that announces the file.
 As a last resort it infers the year from dated records on both sides of the publication, such as the newest arXiv paper it cites or the day its model appeared on Hugging Face, and its first submission to Hacker News, and only when both fall in the same year.
 That search sends the document's address, without its query string, to Hacker News.
 A field without a reliable source stays empty.
+
+If you have downloaded the PDF already, for instance because the site refuses `bibcite`, hand over the copy along with its address:
+
+```bash
+bibcite add references.bib https://microsoft.ai/pdf/mai-thinking-1.pdf --pdf mai-thinking-1.pdf
+```
+
+The file is read in place of downloading it, the entry still cites the address, and missing fields are still looked up elsewhere.
+`--pdf` works with `get` and `add`, not with `--from` or `--bibtex`.
 
 The JSON result says where each value comes from and what is left to do (shortened here):
 

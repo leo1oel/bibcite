@@ -31,5 +31,9 @@
  "https://www.sophielwang.com/": "sophielwang-home.html",
  "https://microsoft.ai/news/frontier-pre-training-at-microsoft-ai/": "microsoft-frontier-news.html",
  "https://situational-awareness.ai/wp-content/uploads/2024/06/situationalawareness.pdf": "situational-awareness.pdf",
- "https://static.googleusercontent.com/media/research.google.com/en//archive/mapreduce-osdi04.pdf": "mapreduce.pdf"
+ "https://static.googleusercontent.com/media/research.google.com/en//archive/mapreduce-osdi04.pdf": "mapreduce.pdf",
+ "https://mirros.ai/report/s-space.pdf": "mirros-s-space.pdf",
+ "https://mirros.ai/blog/s-space": "mirros-s-space-blog.html",
+ "https://www.alphaxiv.org/abs/2312.00752": "alphaxiv-mamba.html",
+ "https://hy.tencent.ai/research/hy4-preview": "tencent-hy4.html"
 }

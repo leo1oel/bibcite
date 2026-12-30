@@ -60,8 +60,18 @@ def _emit(payload: dict, as_json: bool = True):
 # get
 # ---------------------------------------------------------------------------
 
+def _read_pdf_option(args) -> tuple[bytes | None, str]:
+    """(the bytes of --pdf, why they cannot be had)."""
+    if not args.pdf:
+        return None, ""
+    try:
+        return Path(args.pdf).read_bytes(), ""
+    except OSError as e:
+        return None, f"cannot open the PDF {args.pdf}: {e.strerror}"
+
+
 def _resolve_or_none(
-    query: str, require_published: bool
+    query: str, require_published: bool, pdf: bytes | None = None
 ) -> tuple[Resolved | None, int, dict | None]:
     """(result, exit_code, report). Distinguishes 'not found' (2) from
     'tool/source failure' (3) so agents know whether to retry with a better
@@ -69,7 +79,7 @@ def _resolve_or_none(
     report, because the caller has no other source to turn to."""
     document = None
     try:
-        return resolve(query, require_published=require_published), 0, None
+        return resolve(query, require_published=require_published, pdf=pdf), 0, None
     except (NotFound, ValueError) as e:
         reason, code = str(e), EXIT_NOT_FOUND
         document = getattr(e, "document", None)
@@ -86,7 +96,11 @@ def cmd_get(args) -> int:
     query = " ".join(args.query)
     if args.no_cache:
         cache.DISABLED = True
-    res, code, failed = _resolve_or_none(query, args.require_published)
+    pdf, problem = _read_pdf_option(args)
+    if problem:
+        _log(f"[bibcite] {problem}")
+        return EXIT_NOT_FOUND
+    res, code, failed = _resolve_or_none(query, args.require_published, pdf)
     if res is None:
         if failed and args.json:
             _emit(failed)
@@ -214,6 +228,13 @@ def cmd_add(args) -> int:
     if args.no_cache:
         cache.DISABLED = True
     targeting = args.replace or bool(args.key)
+    if args.pdf and (args.bibtex or args.from_file):
+        _log("[bibcite] --pdf goes with one web address; it cannot be combined with --bibtex or --from")
+        return EXIT_NOT_FOUND
+    pdf, problem = _read_pdf_option(args)
+    if problem:
+        _log(f"[bibcite] {problem}")
+        return EXIT_NOT_FOUND
     if args.key and args.from_file:
         _log("[bibcite] --key targets one entry; it cannot be combined with --from")
         return EXIT_NOT_FOUND
@@ -255,7 +276,7 @@ def cmd_add(args) -> int:
             _log(f"[bibcite] already in file (matched locally, no network): {local}")
             _emit({"action": "exists", "key": local, "file": str(path), "tidied": False})
             return 0
-        res, code, failed = _resolve_or_none(query, args.require_published)
+        res, code, failed = _resolve_or_none(query, args.require_published, pdf)
         if res is None and not failed:
             return code
         items.append((query, res, code, "", failed))
@@ -610,6 +631,7 @@ def main(argv=None) -> int:
     g.add_argument("--json", action="store_true", help="print a JSON object instead of BibTeX")
     g.add_argument("--require-published", action="store_true", help="fail instead of falling back to an arXiv entry")
     g.add_argument("--no-cache", action="store_true", help="bypass the local match cache")
+    g.add_argument("--pdf", metavar="FILE", help="a downloaded copy of the PDF at the address, read in place of downloading it")
     g.set_defaults(fn=cmd_get)
 
     a = sub.add_parser("add", help="resolve and write into a .bib file, then run bibtex-tidy (prints JSON)")
@@ -621,6 +643,7 @@ def main(argv=None) -> int:
     a.add_argument("--key", metavar="KEY", help="replace exactly the entry with this citation key (for title drift)")
     a.add_argument("--no-tidy", action="store_true")
     a.add_argument("--no-cache", action="store_true", help="bypass the local match cache")
+    a.add_argument("--pdf", metavar="FILE", help="a downloaded copy of the PDF at the address, read in place of downloading it")
     a.add_argument("--require-published", action="store_true")
     a.set_defaults(fn=cmd_add)
 

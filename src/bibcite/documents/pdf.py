@@ -41,6 +41,14 @@ _PUBLISHED_LINE = re.compile(
     r"Symposium)|Copyright|©).{0,140}?\b((?:19|20)\d{2})\b",
     re.I,
 )
+_WEBSITE = re.compile(
+    r"\b(?:website|project (?:page|website|site)|homepage|blog)\s*[:：]\s*(https?://[^\s,;]+)", re.I
+)
+# What kind of document it is, which templates print where an author would
+# stand and write into the file's properties: "MirroS Technical Report".
+_DOCUMENT_LABEL = re.compile(
+    r"\b(?:report|preprint|white\s?paper|working paper|system card|model card)\b", re.I
+)
 _BODY_STARTS = re.compile(r"^(?:\d+\.?\s+)?(?:abstract|summary|introduction|contents|keywords)\b", re.I)
 
 
@@ -247,7 +255,10 @@ def _read_author(
     people = split_people(stated)
     # Office programs fill in whoever owns the computer, so a person counts
     # only when the first page names them too.
-    if people and (is_organization(stated) or all(plain_key(p) in on_page for p in people)):
+    label = _DOCUMENT_LABEL.search(stated)
+    if people and not label and (
+        is_organization(stated) or all(plain_key(p) in on_page for p in people)
+    ):
         if len(people) == 1 or all(is_person(p) or is_organization(p) for p in people):
             return Found(
                 " and ".join(bibtex_name(p) for p in people), PROPERTIES, document.url, quote=stated
@@ -255,13 +266,19 @@ def _read_author(
     under = [" ".join(row) for row in header[:3]]
     if under:
         only = clean_name(under[0])
-        if len(only) <= 60 and not find_dates(only) and not re.search(r"[,@]", only):
+        if (
+            len(only) <= 60
+            and not find_dates(only)
+            and not re.search(r"[,@]", only)
+            and not _DOCUMENT_LABEL.search(only)
+        ):
             if is_organization(only) or names_host(only, document.url):
                 return Found(braced(only), place, document.url, quote=only)
     for text in under:
         document.clue("author", f"under the title: “{text[:160]}”")
     if stated:
-        document.clue("author", f"PDF properties name “{stated}”, who is not on the first page")
+        why = "which names a kind of document" if label else "who is not on the first page"
+        document.clue("author", f"PDF properties name “{stated}”, {why}")
     return None
 
 
@@ -343,6 +360,8 @@ def read_pdf(url: str, data: bytes) -> Document:
     if arxiv:
         document.extras["eprint"] = Found(arxiv, "arXiv id in the PDF", url)
 
+    website = _WEBSITE.search(first)
+    document.website = website.group(1).rstrip(".)") if website else ""
     document.cited_arxiv = [i for i in arxiv_ids(text) if i != arxiv]
     made = re.match(r"D:(\d{4})(\d{2})?", stated.get("CreationDate", ""))
     no_text = "the page is a picture without text" if not on_page else "not there"

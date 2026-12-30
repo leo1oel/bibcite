@@ -18,6 +18,7 @@ from bibcite.cli import main
 from bibcite.documents.evidence import ELSEWHERE, INFERRED, ORIGINAL, Document, Found
 from bibcite.documents.lookup import look_up
 from bibcite.documents.webpage import read_web_page
+from conftest import SAMPLES, SavedWeb
 
 BIG_BLOB = (
     "https://kevinroose.substack.com/api/v1/file/7087c3ff-0f96-4e38-9e7e-1d0be092d61a.pdf"
@@ -339,6 +340,95 @@ def test_a_long_page_without_a_date_is_read_at_once():
     assert document.value("title") == "A Long Page"
     assert document.missing == ["author", "year"]
     assert time.monotonic() - started < 10
+
+
+# --- what a site's own wording must not pass for ---------------------------------
+
+MIRROS = "https://mirros.ai/report/s-space.pdf"
+MIRROS_POST = "https://mirros.ai/blog/s-space"
+MAMBA = "https://www.alphaxiv.org/abs/2312.00752"
+HY4 = "https://hy.tencent.ai/research/hy4-preview"
+
+
+def test_a_pdf_labelled_as_a_report_takes_the_authors_from_the_website_it_names(
+    saved_web, capsys
+):
+    # LATT-1076: the label the PDF's properties carry was cited as its author.
+    code, report = cite(capsys, MIRROS)
+    author = report["evidence"]["fields"]["author"]
+    assert code == 0
+    assert (author["value"], author["url"]) == ("{MirroS Team}", MIRROS_POST)
+
+    saved_web.forget("/blog/")
+    code, report = cite(capsys, MIRROS)
+    assert code == 0 and report["missing"] == ["author"]
+    assert "author = " not in report["bibtex"]
+
+
+def test_a_page_drawn_by_scripts_is_not_titled_with_the_sites_name(saved_web, capsys):
+    # LATT-1076: Tencent's hy4-preview was cited under the title "Tencent Hy".
+    code, report = cite(capsys, HY4)
+    assert code == 2 and "bibtex" not in report
+    assert report["missing"] == ["title", "author", "year"]
+    checked = report["evidence"]["fields"]["title"]["checked"]
+    assert "without running scripts" in checked[0]["result"]
+
+
+def test_a_copy_of_an_arxiv_record_is_dated_by_its_first_version(saved_web, capsys):
+    # LATT-1076: alphaXiv's page states the date of the latest version, 2024/5/31.
+    code, report = cite(capsys, MAMBA)
+    assert code == 0 and report["evidence"]["fields"]["year"]["value"] == "2023"
+
+
+# --- a PDF the caller has downloaded already -------------------------------------
+
+SAVED_PDFS = [u for u, f in SavedWeb().files.items() if f.endswith(".pdf")]
+
+
+def test_a_downloaded_pdf_is_read_when_the_site_refuses_it(saved_web, capsys, tmp_path):
+    # LATT-1076: a site that refuses bibcite left the author and year missing,
+    # although the caller held the file.
+    copy = SAMPLES / saved_web.files[MAI]
+    saved_web.answers[MAI] = httpx.Response(403)
+    path = tmp_path / "refs.bib"
+    assert main(["add", "--no-tidy", str(path), MAI, "--pdf", str(copy)]) == 0
+    entry = load_bib_file(path).entries[0]
+    title, author, year = KNOWN[MAI]
+    assert (entry["title"], entry["year"], entry["url"]) == (title, year, MAI)
+    assert entry["author"].startswith(author)
+    assert MAI not in saved_web.asked
+
+
+@pytest.mark.parametrize("url", SAVED_PDFS)
+def test_a_downloaded_pdf_reads_as_the_download_does(saved_web, capsys, url):
+    """Every saved PDF: handing over its bytes changes nothing but the request
+    for the file."""
+    downloaded = cite(capsys, url)
+    saved_web.asked.clear()
+    copy = SAMPLES / saved_web.files[url]
+    code = main(["get", "--json", url, "--pdf", str(copy)])
+    assert (code, json.loads(capsys.readouterr().out)) == downloaded
+    assert url not in saved_web.asked
+
+
+@pytest.mark.parametrize(
+    ("query", "content", "said"),
+    [
+        (MAI, b"<html>403</html>", "not a PDF"),
+        (MAI, None, "cannot open"),
+        ("1706.03762", b"%PDF-1.7", "goes with its web address"),
+    ],
+)
+def test_a_pdf_that_cannot_stand_for_the_address_writes_nothing(
+    saved_web, capsys, tmp_path, query, content, said
+):
+    copy, path = tmp_path / "copy.pdf", tmp_path / "refs.bib"
+    if content is not None:
+        copy.write_bytes(content)
+    assert main(["add", "--no-tidy", str(path), query, "--pdf", str(copy)]) == 2
+    out = capsys.readouterr()
+    assert said in out.out + out.err
+    assert not path.exists() and not saved_web.asked
 
 
 # --- adding the entry ------------------------------------------------------------
