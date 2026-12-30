@@ -22,11 +22,11 @@ from .. import sources
 from ..sources import PageUnreadable, SourceUnavailable
 from .dates import find_dates, year_of
 from .evidence import ELSEWHERE, INFERRED, Document, Found
-from .fetch import Fetched, fetch, is_public_address
+from .fetch import LONGEST, Fetched, fetch, is_public_address
 from .htmltree import Node, blocks, parse_html
 from .names import bibtex_name, is_person, people_in_byline, plain_key
 from .owncite import address_key, companion_title, same_title
-from .pdf import FIRST_PAGE, PROPERTIES
+from .pdf import FIRST_PAGE, PROPERTIES, UnreadablePdf, read_pdf
 from .webpage import read_web_page
 
 SECONDS = 18.0
@@ -67,7 +67,14 @@ class _Search:
     def note(self, place: str, result: str, url: str = "") -> None:
         self.document.note(self.wanted, place, result, url)
 
-    def get(self, url: str, place: str, quiet: bool = False) -> Fetched | None:
+    def get(
+        self,
+        url: str,
+        place: str,
+        quiet: bool = False,
+        seconds: float = 8.0,
+        limit: int = _LONGEST,
+    ) -> Fetched | None:
         """A page, or None with the reason noted."""
         if url in self.pages:
             return self.pages[url]
@@ -79,7 +86,7 @@ class _Search:
             return None
         self.pages[url] = None
         try:
-            self.pages[url] = fetch(url, min(8.0, left), _LONGEST, browser_first=False)
+            self.pages[url] = fetch(url, min(seconds, left), limit, browser_first=False)
         except (PageUnreadable, SourceUnavailable) as e:
             if not quiet:
                 self.note(place, f"could not be opened: {e}", url)
@@ -133,7 +140,23 @@ def _arxiv_record(search: _Search) -> None:
             document.facts[name] = Found(value, place, address, ELSEWHERE)
 
 
-# --- the website a PDF names -------------------------------------------------
+# --- a paper and the page that presents it ------------------------------------
+
+
+def _describes(page: Document, paper: Document) -> bool:
+    """Whether a page gives the paper's title as its own title or one-line
+    description."""
+    title = paper.value("title")
+    return any(same_title(title, said) for said in (page.value("title"), *page.summaries))
+
+
+def _take(search: _Search, other: Document, source: str, url: str) -> None:
+    """What the other half of one work states and this one does not."""
+    for name in search.wanted:
+        found = other.facts.get(name)
+        if found and not found.stand_in:
+            said = f"{source}, “{other.value('title')}”: {found.source}"
+            search.fill(name, found.value, said, url, found.quote)
 
 
 def _named_website(search: _Search) -> None:
@@ -141,7 +164,7 @@ def _named_website(search: _Search) -> None:
     links the file and bears its title."""
     document = search.document
     address = document.website
-    if not address or "author" not in search.wanted:
+    if not address:
         return
     place = "the website the PDF names"
     fetched = search.get(address, place)
@@ -149,16 +172,47 @@ def _named_website(search: _Search) -> None:
         return
     page = read_web_page(address, fetched.text)
     linked = any(address_key(link.url) == address_key(document.url) for link in page.links)
-    if not linked or not search.names_document(page.value("title")):
+    titled = search.names_document(page.value("title")) or _describes(page, document)
+    if not linked or not titled:
         search.note(place, "does not present this file", address)
         return
-    for name in search.wanted:
-        found = page.facts.get(name)
-        if found and not found.stand_in:
-            source = f"the website the PDF names, “{page.value('title')}”: {found.source}"
-            search.fill(name, found.value, source, address, found.quote)
-    if "author" in search.wanted:
-        search.note(place, "names no author", address)
+    _take(search, page, place, address)
+    if search.wanted:
+        search.note(place, f"gives no {' or '.join(search.wanted)}", address)
+
+
+def _linked_paper(search: _Search) -> None:
+    """The paper a page links on its own site, when its title is what the page
+    calls itself or it prints the page as its website."""
+    document = search.document
+    if document.kind != "web page":
+        return
+    site = address_key(document.url).split("/")[0]
+    papers = dict.fromkeys(
+        link.url.split("#")[0]
+        for link in document.links
+        if urlsplit(link.url).path.lower().endswith(".pdf")
+        and address_key(link.url).split("/")[0] == site
+    )
+    place = "the paper the page links"
+    for address in list(papers)[:2]:
+        fetched = search.get(address, place, seconds=SECONDS, limit=LONGEST)
+        if fetched is None or not fetched.is_pdf:
+            continue
+        try:
+            paper = read_pdf(address, fetched.data)
+        except UnreadablePdf:
+            search.note(place, "could not be read", address)
+            continue
+        if not (
+            _describes(document, paper)
+            or address_key(paper.website) == address_key(document.url)
+        ):
+            search.note(place, "is not shown to be the same work", address)
+            continue
+        _take(search, paper, place, address)
+        if not search.wanted:
+            return
 
 
 # --- the site's feed ---------------------------------------------------------
@@ -522,7 +576,7 @@ def look_up(document: Document) -> None:
         if author and author.stand_in and document.feeds:
             _feed(search)
         return
-    for step in (_named_website, _feed, _listing, _announcement, _dated_records):
+    for step in (_named_website, _feed, _linked_paper, _listing, _announcement, _dated_records):
         step(search)
         if not document.missing:
             return

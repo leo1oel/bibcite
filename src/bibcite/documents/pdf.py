@@ -36,6 +36,7 @@ _FILE_NAME = re.compile(
     r"document\d*|template|scan|img)\b|^\S*\d\S*$",
     re.I,
 )
+_SEPARATE = re.compile(r"\s*[·•|]\s*")
 _PUBLISHED_LINE = re.compile(
     r"^(?:\d+\s*)?(?:Proceedings of|Published (?:as|in|at|by)|\d+(?:st|nd|rd|th) (?:\w+ ){0,4}(?:Conference|Workshop|"
     r"Symposium)|Copyright|©).{0,140}?\b((?:19|20)\d{2})\b",
@@ -286,9 +287,11 @@ def _read_year(document: Document, rows: list[list[str]], arxiv: str) -> Found |
     texts = [" ".join(row) for row in rows]
     cells = [cell for row in rows for cell in row]
     for text in cells + texts:
-        for found in find_dates(text):
-            rest = (text[: found.start] + text[found.end :]).strip(" .,;:()|·")
-            if found.month and len(rest) <= 12 and not re.search(r"updated|revised|access", rest, re.I):
+        # "Date: December 2026 · Blog: https://..." is several lines set as one.
+        for part, found in ((p, d) for p in _SEPARATE.split(text) for d in find_dates(p)):
+            rest = (part[: found.start] + part[found.end :]).strip(" .,;:()|·")
+            # "Last updated · May 2024" says in one part what the next one is.
+            if found.month and len(rest) <= 12 and not re.search(r"updated|revised|access", text, re.I):
                 return Found(
                     str(found.year), f"{FIRST_PAGE}, a line of its own", document.url,
                     quote=found.text,

@@ -8,15 +8,19 @@ has no reliable source stays empty and is listed with the places checked.
 
 import json
 import time
+from itertools import product
 
 import httpx
 import pytest
 
 from bibcite import sources
+from bibcite.documents import lookup
+from bibcite.documents.fetch import Fetched
 from bibcite.bibfile import load_bib_file
 from bibcite.cli import main
 from bibcite.documents.evidence import ELSEWHERE, INFERRED, ORIGINAL, Document, Found
 from bibcite.documents.lookup import look_up
+from bibcite.documents.pdf import read_pdf
 from bibcite.documents.webpage import read_web_page
 from conftest import SAMPLES, SavedWeb
 
@@ -26,6 +30,11 @@ BIG_BLOB = (
 FRONTIER = "https://microsoft.ai/pdf/Frontier-Pre-training-at-Microsoft-AI.pdf"
 RIPPLE = "https://www.ricursive.com/ripple"
 MAI = "https://microsoft.ai/pdf/mai-thinking-1.pdf"
+PI1_PDF = "https://www.pi.website/download/pi1.pdf"
+PI1_POST = "https://www.pi.website/blog/pi1"
+# The address the π1 paper prints for its blog.
+PI1_PRINTED = "https://pi.website/pi1"
+PI1_TITLE = "Action-native pre-training for long-horizon reasoning and dexterous control"
 
 # What a person who opened each document wrote down.
 KNOWN = {
@@ -123,6 +132,12 @@ KNOWN = {
         "2026",
     ),
     BIG_BLOB: ("The Big Blob of Compute Hypothesis", "Dario Amodei", "2017"),
+    PI1_PDF: (PI1_TITLE, "{Physical Intelligence}", "2026"),
+    PI1_POST: (
+        "π1: Expanding the Horizon of Physical Autonomy",
+        "{Physical Intelligence}",
+        "2026",
+    ),
 }
 
 
@@ -378,6 +393,104 @@ def test_a_copy_of_an_arxiv_record_is_dated_by_its_first_version(saved_web, caps
     # LATT-1076: alphaXiv's page states the date of the latest version, 2024/5/31.
     code, report = cite(capsys, MAMBA)
     assert code == 0 and report["evidence"]["fields"]["year"]["value"] == "2023"
+
+
+# --- a paper and the page that presents it ---------------------------------------
+
+
+def test_a_page_with_no_byline_takes_the_author_from_the_paper_it_links(saved_web, capsys):
+    # π1's post names nobody and links the paper whose title is its description.
+    _, report = cite(capsys, PI1_POST)
+    author = report["evidence"]["fields"]["author"]
+    assert (author["value"], author["from"], author["url"]) == (
+        "{Physical Intelligence}",
+        ELSEWHERE,
+        PI1_PDF,
+    )
+
+
+def test_a_linked_paper_of_another_work_gives_the_page_nothing(saved_web, capsys):
+    # Intent: borrow only between a page and a PDF shown to be one work.
+    saved_web.files[PI1_PDF] = saved_web.files[MAI]
+    _, report = cite(capsys, PI1_POST)
+    assert report["missing"] == ["author"]
+    checked = report["evidence"]["fields"]["author"]["checked"]
+    assert {"place": "the paper the page links", "result": "is not shown to be the same work",
+            "url": PI1_PDF} in checked
+
+
+def test_a_paper_that_prints_the_pages_address_is_the_same_work(saved_web, capsys):
+    # Intent: the other proof of one work, for a page whose descriptions say
+    # something else than the paper's title.
+    page = (SAMPLES / saved_web.files[PI1_POST]).read_text()
+    plain = page.replace(f'content="{PI1_TITLE}."', 'content="Our newest model."')
+    assert plain != page
+    saved_web.answers[PI1_PRINTED] = httpx.Response(
+        200, text=plain, headers={"content-type": "text/html; charset=utf-8"}
+    )
+    linked = "https://pi.website/download/pi1.pdf"
+    saved_web.files[linked] = saved_web.files[PI1_PDF]
+    _, report = cite(capsys, PI1_PRINTED)
+    assert report["missing"] == []
+    assert report["evidence"]["fields"]["author"]["url"] == linked
+
+
+def test_a_paper_without_a_date_takes_the_year_from_the_page_it_names(saved_web):
+    # Intent: the page and the PDF of one work fill each other's gaps, the year
+    # as much as the author.
+    paper = read_pdf(PI1_PDF, (SAMPLES / saved_web.files[PI1_PDF]).read_bytes())
+    del paper.facts["year"]
+    paper.website = PI1_POST
+    look_up(paper)
+    year = paper.facts["year"]
+    assert (year.value, year.url) == ("2026", PI1_POST)
+
+
+def test_a_linked_paper_fills_only_gaps_and_only_of_the_same_work(monkeypatch):
+    """Intent, from the change request: a page and a PDF fill each other's gaps
+    only when shown to be one work, and a value already read is never changed.
+
+    Every combination of what shows one work, what the page lacks, and what the
+    paper states (not at all, itself, or only as a stand-in)."""
+    saved = (SAMPLES / SavedWeb().files[PI1_PDF]).read_bytes()
+    post = (SAMPLES / SavedWeb().files[PI1_POST]).read_text()
+    facts = ("author", "year")
+    for named_by, printed, lacking, stated in product(
+        ("title", "description", "nothing"),
+        (True, False),
+        product((True, False), repeat=2),
+        product((None, False, True), repeat=2),
+    ):
+        page = read_web_page(PI1_POST, post)
+        page.facts["author"] = Found("Ada Lovelace", "the page", PI1_POST)
+        for name, gap in zip(facts, lacking):
+            if gap:
+                del page.facts[name]
+        if named_by == "title":
+            page.facts["title"] = Found(PI1_TITLE, "the page", PI1_POST)
+        if named_by != "description":
+            page.summaries = []
+        paper = read_pdf(PI1_PDF, saved)
+        paper.website = PI1_POST if printed else ""
+        for name, stand_in in zip(facts, stated):
+            if stand_in is None:
+                del paper.facts[name]
+            else:
+                paper.facts[name].stand_in = stand_in
+        monkeypatch.setattr(lookup, "read_pdf", lambda url, data: paper)
+        search = lookup._Search(page, time.monotonic() + 60)
+        search.pages[PI1_PDF] = Fetched(PI1_PDF, saved)
+        before = {name: found.value for name, found in page.facts.items()}
+
+        lookup._linked_paper(search)
+
+        expected = dict(before)
+        if named_by != "nothing" or printed:
+            for name, gap, stand_in in zip(facts, lacking, stated):
+                if gap and stand_in is False:
+                    expected[name] = paper.facts[name].value
+        after = {name: found.value for name, found in page.facts.items()}
+        assert after == expected, (named_by, printed, lacking, stated)
 
 
 # --- a PDF the caller has downloaded already -------------------------------------
