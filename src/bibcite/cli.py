@@ -546,7 +546,9 @@ def _check_problems(path: Path) -> tuple[int, list] | None:
             if not entry.get(f):
                 problems.append({"key": key, "issue": f"missing {f}"})
         if bibfile.is_preprint(entry) and entry.get("pubstate", "").strip("{}") != "preprint":
-            problems.append({"key": key, "issue": "arXiv preprint (try `bibcite upgrade`, or set pubstate = {preprint} to mute)"})
+            server = bibfile.preprint_server(entry)
+            kind = f"{server} preprint" if server else "preprint"
+            problems.append({"key": key, "issue": f"{kind} (try `bibcite upgrade`, or set pubstate = {{preprint}} to mute)"})
         author = entry.get("author", "")
         letters = "".join(c for c in author if c.isalpha())
         if letters and letters.isupper():

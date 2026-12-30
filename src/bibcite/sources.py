@@ -26,6 +26,7 @@ import httpx
 from .normalize import (
     clean_title,
     first_author_last_name,
+    names_preprint_server,
     mini_hash,
     norm_title,
     same_paper_title,
@@ -48,7 +49,6 @@ TIMEOUT = 8.0
 # within an interactive budget instead of letting sequential retries add up.
 PUBLICATION_TIMEOUT = 10.0
 
-PREPRINT_VENUES = re.compile(r"arxiv|corr|biorxiv|medrxiv|chemrxiv|ssrn|preprint", re.I)
 ARXIV_DOI = re.compile(r"^10\.48550/", re.I)
 
 
@@ -278,7 +278,7 @@ def unverified_note(match: "Match") -> str:
 
 
 def _is_published_venue(venue: str) -> bool:
-    return bool(venue) and not PREPRINT_VENUES.search(venue)
+    return bool(venue) and not names_preprint_server(venue)
 
 
 # ---------------------------------------------------------------------------

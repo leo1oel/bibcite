@@ -12,7 +12,7 @@ from bibtexparser.bibdatabase import BibDatabase
 from bibtexparser.bparser import BibTexParser
 from bibtexparser.bwriter import BibTexWriter
 
-from .normalize import norm_title
+from .normalize import names_preprint_server, norm_title, preprint_server_name
 
 # The exact bibtex-tidy invocation requested by the user; keep in sync with
 # their LaTeX workflow. NOTE: no --generate-keys — bibcite owns key
@@ -45,13 +45,11 @@ def clean_publication_fields(entry: dict) -> None:
     if str(entry.get("pubstate", "")).strip("{}").lower() == "preprint":
         return
     venues = [entry.get(name, "") for name in ("journal", "booktitle")]
-    published = any(isinstance(v, str) and v.strip() and not any(
-        marker in v.lower() for marker in ("arxiv", "preprint", "corr")
-    ) for v in venues)
+    published = any(
+        isinstance(v, str) and v.strip() and not names_preprint_server(v) for v in venues
+    )
     description = entry.get("howpublished", "")
-    if published and isinstance(description, str) and any(
-        marker in description.lower() for marker in ("arxiv", "preprint")
-    ):
+    if published and isinstance(description, str) and names_preprint_server(description):
         entry.pop("howpublished", None)
 
 # BibTeX month macros. bibtexparser's common_strings only defines jan..dec;
@@ -74,9 +72,15 @@ MONTH_STRINGS = {
 ARXIV_ID_RE = re.compile(r"(\d{4}\.\d{4,5})(v\d+)?")
 
 _LINK_RE = re.compile(r"(?:\\url\{|https?://|www\.)[^\s{}]+\}?")
-_PREPRINT_HOSTS = ("arxiv.org", "biorxiv.org", "medrxiv.org", "chemrxiv.org", "ssrn.com")
-# arXiv, bioRxiv and medRxiv, SSRN, ChemRxiv.
-_PREPRINT_DOIS = ("10.48550/", "10.1101/", "10.2139/ssrn", "10.26434/")
+_PREPRINT_HOSTS = {
+    "arxiv.org": "arXiv", "biorxiv.org": "bioRxiv", "medrxiv.org": "medRxiv",
+    "chemrxiv.org": "ChemRxiv", "ssrn.com": "SSRN",
+}
+# bioRxiv and medRxiv share one DOI prefix, so it cannot tell them apart.
+_PREPRINT_DOIS = {
+    "10.48550/": "arXiv", "10.1101/": "bioRxiv/medRxiv",
+    "10.2139/ssrn": "SSRN", "10.26434/": "ChemRxiv",
+}
 _UNPUBLISHABLE_TYPES = {
     "book", "booklet", "electronic", "manual", "mastersthesis", "online",
     "phdthesis", "report", "techreport", "www",
@@ -156,27 +160,42 @@ def is_preprint(entry: dict) -> bool:
         return True
     if has_published_venue(entry):
         return False
-    # entry_arxiv_id reads any url that merely mentions arxiv, such as a blog
-    # post about it, so links are judged by their host instead.
-    pointers = {k: _LINK_RE.sub("", str(v)) for k, v in entry.items() if k != "url"}
-    doi = str(entry.get("doi", "")).lower()
-    links = _links(entry)
-    if (
-        entry_arxiv_id(pointers)
-        or str(entry.get("archiveprefix", entry.get("eprinttype", ""))).lower() == "arxiv"
-        or doi.startswith(_PREPRINT_DOIS)
-        or any(_on_preprint_server(link) for link in links)
-    ):
+    if _server_by_identifier(entry):
         return True
-    return not links and str(entry.get("ENTRYTYPE", "")).lower() not in _UNPUBLISHABLE_TYPES
+    return not _links(entry) and str(entry.get("ENTRYTYPE", "")).lower() not in _UNPUBLISHABLE_TYPES
 
 
-def _names_preprint(entry: dict) -> bool:
+def preprint_server(entry: dict) -> str:
+    """The server a preprint entry points to, or "" when it names none."""
+    return preprint_server_name(_venue_text(entry)) or _server_by_identifier(entry)
+
+
+def _venue_text(entry: dict) -> str:
     venue = " ".join(
         str(entry.get(f, "")) for f in ("journal", "booktitle", "howpublished")
     )
-    venue = _LINK_RE.sub("", venue).lower()
-    return "arxiv" in venue or "preprint" in venue or "corr" in venue.split()
+    return _LINK_RE.sub("", venue)
+
+
+def _names_preprint(entry: dict) -> bool:
+    return names_preprint_server(_venue_text(entry))
+
+
+def _server_by_identifier(entry: dict) -> str:
+    """The server shown by an arXiv id, a link or a DOI, or ""."""
+    # entry_arxiv_id reads any url that merely mentions arxiv, such as a blog
+    # post about it, so links are judged by their host instead.
+    pointers = {k: _LINK_RE.sub("", str(v)) for k, v in entry.items() if k != "url"}
+    if (
+        entry_arxiv_id(pointers)
+        or str(entry.get("archiveprefix", entry.get("eprinttype", ""))).lower() == "arxiv"
+    ):
+        return "arXiv"
+    for link in _links(entry):
+        if server := _server_of_link(link):
+            return server
+    doi = str(entry.get("doi", "")).lower()
+    return next((s for prefix, s in _PREPRINT_DOIS.items() if doi.startswith(prefix)), "")
 
 
 def _links(entry: dict) -> list[str]:
@@ -185,13 +204,15 @@ def _links(entry: dict) -> list[str]:
     return ([url] if url else []) + _LINK_RE.findall(text)
 
 
-def _on_preprint_server(link: str) -> bool:
+def _server_of_link(link: str) -> str:
     address = link.removeprefix("\\url{").strip("{}")
     try:
         host = urlsplit(address if "//" in address else f"//{address}").hostname or ""
     except ValueError:  # an unbalanced "[" in a hand-typed address
-        return False
-    return any(host == s or host.endswith(f".{s}") for s in _PREPRINT_HOSTS)
+        return ""
+    return next(
+        (s for h, s in _PREPRINT_HOSTS.items() if host == h or host.endswith(f".{h}")), ""
+    )
 
 
 def load_bib_file(path: Path) -> BibDatabase | None:
