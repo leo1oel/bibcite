@@ -155,3 +155,61 @@ def test_meta_is_read_in_either_attribute_order():
 )
 def test_a_title_cannot_break_the_file_it_is_written_to(shown, written):
     assert to_tex(shown) == written
+
+
+# Asked for: every organization or site written as an author is braced, so that
+# BibTeX does not read "Machines" as a surname, and no person is.
+def test_a_byline_that_shortens_the_organizations_name_is_braced():
+    # Cut from the page as served.
+    entry = _web_entry(
+        read(
+            "<title>Taming Reward Seeking in Inkling 2 Small and Mini - Thinking Machines Lab</title>"
+            '<meta name="author" content="Thinking Machines Lab">'
+            '<meta property="og:site_name" content="Thinking Machines Lab">'
+            "</head><body>"
+            '<h1 class="post-title">Taming Reward Seeking in Inkling 2 Small and Mini</h1>'
+            '<div class="publish-metadata"><span class="author">Thinking Machines</span> '
+            "<span>Dec 23, 2026</span></div>",
+            "https://thinkingmachines.ai/blog/taming-reward-seeking/",
+        )
+    )
+    assert entry["author"] == "{Thinking Machines}"
+
+
+@pytest.mark.parametrize(
+    ("head", "author"),
+    [
+        # A site shaped like a person's name that stands in for the author.
+        ('<meta property="og:site_name" content="Thinking Machines">', "{Thinking Machines}"),
+        ('<meta property="og:site_name" content="Hugging Face">', "{Hugging Face}"),
+        # A person's site says so, or declares the person, or writes an initial.
+        ('<meta property="og:site_name" content="Andrej Karpathy blog">', "Andrej Karpathy"),
+        (
+            '<meta property="og:site_name" content="Kevin Y. Li">',
+            "Kevin Y. Li",
+        ),
+        (
+            '<meta property="og:site_name" content="Shuyao Xu">'
+            '<script type="application/ld+json">{"@type": "WebSite", "publisher": '
+            '{"@type": "Person", "name": "Shuyao Xu"}}</script>',
+            "Shuyao Xu",
+        ),
+        # A named author that the page itself calls an organization.
+        (
+            '<meta name="author" content="Hugging Face">'
+            '<script type="application/ld+json">{"@type": "WebSite", "publisher": '
+            '{"@type": "Organization", "name": "Hugging Face"}}</script>',
+            "{Hugging Face}",
+        ),
+        # Some templates call the person's own site an Organization too.
+        (
+            '<script type="application/ld+json">{"@type": "BlogPosting", '
+            '"author": {"@type": "Person", "name": "Shuyao Xu"}, "publisher": '
+            '{"@type": "Organization", "name": "Shuyao Xu"}}</script>',
+            "Shuyao Xu",
+        ),
+        ('<meta name="author" content="Qingyao Ai">', "Qingyao Ai"),
+    ],
+)
+def test_organizations_are_braced_and_people_are_not(head, author):
+    assert _web_entry(read(f"<title>A Post</title>{head}"))["author"] == author

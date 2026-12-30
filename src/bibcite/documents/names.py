@@ -109,8 +109,50 @@ def is_organization(name: str, site: str = "") -> bool:
     # a person even when the site carries it.
     if site and plain_key(name) == plain_key(site) and not is_person(name):
         return True
-    words = re.findall(r"[^\W\d_]+", name.lower())
-    return any(w in _ORG_WORDS for w in words)
+    words = re.findall(r"[^\W\d_]+", name)
+    # "Ai" is a family name, "AI" is not.
+    return any(w.lower() in _ORG_WORDS for w in words if w != "Ai")
+
+
+# Nobody's family name, so safe to act on in an index's list of people, where
+# the wider _ORG_WORDS would brace William Press and George Berkeley.
+_COLLECTIVE = re.compile(
+    r"(?:\b(?i:teams?|labs?|laboratory|collaboration|consortium|contributors|group|"
+    r"organi[sz]ation|committee|foundation|university|institute|inc)|\bAI)\.?$"
+)
+
+
+def brace_collectives(authors: str) -> str:
+    """An index's author field, with the teams and institutions in it braced."""
+    return " and ".join(
+        "{" + n + "}" if "{" not in n and "," not in n and _COLLECTIVE.search(n) else n
+        for n in re.split(r"\s+and\s+", authors)
+    )
+
+
+def _shortens(name: str, site: str) -> bool:
+    """ "Thinking Machines" on the site of Thinking Machines Lab."""
+    owner = site_owner(site)
+    words = name.casefold().split()
+    return (
+        len(words) >= 2
+        and is_organization(owner)
+        and owner.casefold().split()[: len(words)] == words
+    )
+
+
+def is_site_person(name: str, site: str, people: frozenset[str]) -> bool:
+    """Whether the name of a site, standing in for its author, is one person's.
+
+    "Thinking Machines" has the shape of a full name, so the shape is not
+    enough: the site has to call itself somebody's blog, declare that person,
+    or write an initial.
+    """
+    return is_person(name) and (
+        name != site.strip()
+        or plain_key(name) in people
+        or re.search(r"(?<!\S)[^\W\d_]\.(?!\S)", name) is not None
+    )
 
 
 def is_person(name: str) -> bool:
@@ -185,17 +227,22 @@ def braced(name: str) -> str:
     return "{" + to_tex(name.strip("{} ")) + "}"
 
 
-def bibtex_name(name: str, site: str = "") -> str:
+def bibtex_name(name: str, site: str = "", organizations: frozenset[str] = frozenset()) -> str:
     """A name shown on a page, as BibTeX wants it."""
     name = name.strip()
     if name.startswith("{") and name.endswith("}"):
         return name
-    if is_organization(name, site) or " " not in name:
+    if (
+        " " not in name
+        or is_organization(name, site)
+        or _shortens(name, site)
+        or plain_key(name) in organizations
+    ):
         return braced(name)
     return to_tex(name)
 
 
-def bibtex_authors(raw: str) -> str:
+def bibtex_authors(raw: str, site: str = "", organizations: frozenset[str] = frozenset()) -> str:
     """The author field of a document's own BibTeX, with two common slips
     mended: names joined by commas, and an organization left unbraced."""
     raw = " ".join(raw.split())
@@ -205,6 +252,10 @@ def bibtex_authors(raw: str) -> str:
             raw = " and ".join(parts)
     names = re.split(r"\s+and\s+", raw)
     return " and ".join(
-        "{" + n + "}" if "{" not in n and "," not in n and is_organization(n) else n
+        "{" + n + "}"
+        if "{" not in n
+        and "," not in n
+        and (is_organization(n) or _shortens(n, site) or plain_key(n) in organizations)
+        else n
         for n in names
     )
