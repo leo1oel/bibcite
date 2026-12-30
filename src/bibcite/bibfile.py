@@ -12,7 +12,7 @@ from bibtexparser.bibdatabase import BibDatabase
 from bibtexparser.bparser import BibTexParser
 from bibtexparser.bwriter import BibTexWriter
 
-from .normalize import norm_title
+from .normalize import names_preprint_server, norm_title
 
 # The exact bibtex-tidy invocation requested by the user; keep in sync with
 # their LaTeX workflow. NOTE: no --generate-keys — bibcite owns key
@@ -45,13 +45,11 @@ def clean_publication_fields(entry: dict) -> None:
     if str(entry.get("pubstate", "")).strip("{}").lower() == "preprint":
         return
     venues = [entry.get(name, "") for name in ("journal", "booktitle")]
-    published = any(isinstance(v, str) and v.strip() and not any(
-        marker in v.lower() for marker in ("arxiv", "preprint", "corr")
-    ) for v in venues)
+    published = any(
+        isinstance(v, str) and v.strip() and not names_preprint_server(v) for v in venues
+    )
     description = entry.get("howpublished", "")
-    if published and isinstance(description, str) and any(
-        marker in description.lower() for marker in ("arxiv", "preprint")
-    ):
+    if published and isinstance(description, str) and names_preprint_server(description):
         entry.pop("howpublished", None)
 
 # BibTeX month macros. bibtexparser's common_strings only defines jan..dec;
@@ -175,8 +173,7 @@ def _names_preprint(entry: dict) -> bool:
     venue = " ".join(
         str(entry.get(f, "")) for f in ("journal", "booktitle", "howpublished")
     )
-    venue = _LINK_RE.sub("", venue).lower()
-    return "arxiv" in venue or "preprint" in venue or "corr" in venue.split()
+    return names_preprint_server(_LINK_RE.sub("", venue))
 
 
 def _links(entry: dict) -> list[str]:

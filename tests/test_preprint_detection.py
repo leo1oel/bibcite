@@ -2,9 +2,10 @@
 
 import json
 
+import httpx
 import pytest
 
-from bibcite import cli
+from bibcite import cli, sources
 
 # Each is (type, fields) for an entry that names no preprint.
 NOT_PREPRINTS = {
@@ -17,6 +18,8 @@ NOT_PREPRINTS = {
     "lookalike-host": ("misc", "url={https://notarxiv.org/abs/x}"),
     "thesis": ("phdthesis", "school={MIT}"),
     "book": ("book", "publisher={MIT Press}"),
+    "corrosion-journal": ("article", "journal={Corrosion Science}"),
+    "corrosion-journal-abbreviated": ("article", "journal={Corr. Sci.}"),
 }
 
 PREPRINTS = {
@@ -31,6 +34,12 @@ PREPRINTS = {
     "biorxiv-url": ("misc", "url={https://www.biorxiv.org/content/x}"),
     "biorxiv-doi": ("misc", "doi={10.1101/2020.01.01.123456}, url={https://doi.org/10.1101/2020.01.01.123456}"),
     "no-venue-no-link": ("misc", "howpublished={}"),
+    "biorxiv-journal": ("article", "journal={bioRxiv}"),
+    "medrxiv-journal": ("article", "journal={medRxiv}"),
+    "chemrxiv-journal": ("article", "journal={ChemRxiv}"),
+    "ssrn-journal": ("article", "journal={Available at SSRN 4123456}"),
+    "psyarxiv-journal": ("article", "journal={PsyArXiv}"),
+    "corr-journal": ("article", "journal={CoRR}"),
 }
 
 
@@ -81,3 +90,32 @@ def test_cited_page_does_not_replace_a_preprint(tmp_path):
     bib = _bib(tmp_path, "misc", "eprint={2301.12345}")
     page = {"ENTRYTYPE": "misc", "ID": "new", "title": "T", "author": "Ann Bee", "url": "https://example.org"}
     assert cli.bibfile.upsert_entry(bib, page) == ("exists", "k")
+
+
+# The tests below come from the preprint-list misjudgments the user asked to fix:
+# a preprint server written as the journal, and Corrosion Science taken for CoRR.
+@pytest.mark.parametrize("server", ["bioRxiv", "medRxiv", "ChemRxiv", "SSRN Electronic Journal"])
+def test_published_record_replaces_a_server_journal(server, tmp_path):
+    bib = _bib(tmp_path, "article", f"journal={{{server}}}")
+    published = {"ENTRYTYPE": "article", "ID": "new", "title": "T", "author": "Ann Bee", "journal": "Nature"}
+    assert cli.bibfile.upsert_entry(bib, published) == ("upgraded", "k")
+
+
+@pytest.mark.parametrize("venue,found", [("Corrosion Science", True), ("bioRxiv", False)])
+def test_title_lookup_by_venue(venue, found, monkeypatch):
+    item = {
+        "title": ["Pitting of stainless steel"],
+        "type": "journal-article",
+        "container-title": [venue],
+        "DOI": "10.1016/j.corsci.2020.108000",
+        "author": [{"given": "Ann", "family": "Bee"}],
+        "issued": {"date-parts": [[2020]]},
+    }
+    response = httpx.Response(
+        200,
+        json={"status": "ok", "message": {"items": [item]}},
+        request=httpx.Request("GET", "https://api.crossref.org/works"),
+    )
+    monkeypatch.setattr(sources, "_get", lambda *args, **kwargs: response)
+    match = sources.try_crossref("Pitting of stainless steel")
+    assert (match is not None) is found

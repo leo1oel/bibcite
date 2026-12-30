@@ -88,6 +88,17 @@ def sig_tokens(title: str) -> set[str]:
     return latin | set(_UNSPACED.findall(title))
 
 
+# Server names match inside longer words (PsyArXiv, SocArXiv). "CoRR" must stand
+# alone and undotted, or it takes in Corrosion Science and "Corr. Sci.".
+_PREPRINT_VENUE = re.compile(
+    r"arxiv|biorxiv|medrxiv|chemrxiv|ssrn|preprint|\bcorr\b(?!\.)", re.I
+)
+
+
+def names_preprint_server(text: str) -> bool:
+    return bool(_PREPRINT_VENUE.search(text))
+
+
 def titles_similar(a: str, b: str, threshold: float = 0.75) -> bool:
     """Token-overlap similarity — catches preprint→camera-ready title drift
     ("Information-Theoretic Perspective" vs "Information Theory Perspective")
