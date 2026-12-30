@@ -90,13 +90,25 @@ def sig_tokens(title: str) -> set[str]:
 
 # Server names match inside longer words (PsyArXiv, SocArXiv). "CoRR" must stand
 # alone and undotted, or it takes in Corrosion Science and "Corr. Sci.".
-_PREPRINT_VENUE = re.compile(
-    r"arxiv|biorxiv|medrxiv|chemrxiv|ssrn|preprint|\bcorr\b(?!\.)", re.I
-)
+_SERVER = r"\w*arxiv|biorxiv|medrxiv|chemrxiv|ssrn|\bcorr\b(?!\.)"
+_PREPRINT_VENUE = re.compile(rf"{_SERVER}|preprint", re.I)
+_SERVER_NAME = re.compile(_SERVER, re.I)
+# CoRR is arXiv's computer science listing. A server not listed here, such as
+# PsyArXiv, keeps the spelling the entry uses.
+_SPELLINGS = {
+    "arxiv": "arXiv", "corr": "arXiv", "biorxiv": "bioRxiv",
+    "medrxiv": "medRxiv", "chemrxiv": "ChemRxiv", "ssrn": "SSRN",
+}
 
 
 def names_preprint_server(text: str) -> bool:
     return bool(_PREPRINT_VENUE.search(text))
+
+
+def preprint_server_name(text: str) -> str:
+    """The server ``text`` names, or "" when it names none."""
+    found = _SERVER_NAME.search(text)
+    return _SPELLINGS.get(found[0].lower(), found[0]) if found else ""
 
 
 def titles_similar(a: str, b: str, threshold: float = 0.75) -> bool:

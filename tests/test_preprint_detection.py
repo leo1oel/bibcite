@@ -22,24 +22,28 @@ NOT_PREPRINTS = {
     "corrosion-journal-abbreviated": ("article", "journal={Corr. Sci.}"),
 }
 
+# Each is (type, fields, what the check notice calls it).
 PREPRINTS = {
-    "arxiv-eprint": ("misc", "eprint={2301.12345}, archiveprefix={arXiv}"),
-    "arxiv-old-id": ("misc", "eprint={hep-th/9901001}, archiveprefix={arXiv}"),
-    "arxiv-url": ("misc", "url={https://arxiv.org/abs/2301.12345}"),
-    "arxiv-link-in-howpublished": ("misc", r"howpublished={\url{arxiv.org/abs/2301.12345}}"),
-    "arxiv-doi": ("misc", "doi={10.48550/arXiv.2301.12345}"),
-    "arxiv-note": ("misc", "note={arXiv:2301.12345}"),
-    "arxiv-journal": ("article", "journal={arXiv preprint arXiv:2301.12345}"),
-    "arxiv-report": ("techreport", "eprint={2301.12345}, url={https://example.org/r.pdf}"),
-    "biorxiv-url": ("misc", "url={https://www.biorxiv.org/content/x}"),
-    "biorxiv-doi": ("misc", "doi={10.1101/2020.01.01.123456}, url={https://doi.org/10.1101/2020.01.01.123456}"),
-    "no-venue-no-link": ("misc", "howpublished={}"),
-    "biorxiv-journal": ("article", "journal={bioRxiv}"),
-    "medrxiv-journal": ("article", "journal={medRxiv}"),
-    "chemrxiv-journal": ("article", "journal={ChemRxiv}"),
-    "ssrn-journal": ("article", "journal={Available at SSRN 4123456}"),
-    "psyarxiv-journal": ("article", "journal={PsyArXiv}"),
-    "corr-journal": ("article", "journal={CoRR}"),
+    "arxiv-eprint": ("misc", "eprint={2301.12345}, archiveprefix={arXiv}", "arXiv preprint"),
+    "arxiv-old-id": ("misc", "eprint={hep-th/9901001}, archiveprefix={arXiv}", "arXiv preprint"),
+    "arxiv-url": ("misc", "url={https://arxiv.org/abs/2301.12345}", "arXiv preprint"),
+    "arxiv-link-in-howpublished": ("misc", r"howpublished={\url{arxiv.org/abs/2301.12345}}", "arXiv preprint"),
+    "arxiv-doi": ("misc", "doi={10.48550/arXiv.2301.12345}", "arXiv preprint"),
+    "arxiv-note": ("misc", "note={arXiv:2301.12345}", "arXiv preprint"),
+    "arxiv-journal": ("article", "journal={arXiv preprint arXiv:2301.12345}", "arXiv preprint"),
+    "arxiv-report": ("techreport", "eprint={2301.12345}, url={https://example.org/r.pdf}", "arXiv preprint"),
+    "biorxiv-url": ("misc", "url={https://www.biorxiv.org/content/x}", "bioRxiv preprint"),
+    "biorxiv-doi": ("misc", "doi={10.1101/2020.01.01.123456}, url={https://doi.org/10.1101/2020.01.01.123456}", "bioRxiv/medRxiv preprint"),
+    "no-venue-no-link": ("misc", "howpublished={}", "preprint"),
+    "biorxiv-journal": ("article", "journal={bioRxiv}", "bioRxiv preprint"),
+    "medrxiv-journal": ("article", "journal={medRxiv}", "medRxiv preprint"),
+    "chemrxiv-journal": ("article", "journal={ChemRxiv}", "ChemRxiv preprint"),
+    "ssrn-journal": ("article", "journal={Available at SSRN 4123456}", "SSRN preprint"),
+    "psyarxiv-journal": ("article", "journal={PsyArXiv}", "PsyArXiv preprint"),
+    "corr-journal": ("article", "journal={CoRR}", "arXiv preprint"),
+    "medrxiv-url": ("misc", "url={https://www.medrxiv.org/content/x}", "medRxiv preprint"),
+    "ssrn-doi": ("misc", "doi={10.2139/ssrn.4123456}", "SSRN preprint"),
+    "chemrxiv-doi": ("misc", "doi={10.26434/chemrxiv-2024-abcde}", "ChemRxiv preprint"),
 }
 
 
@@ -69,9 +73,10 @@ def test_no_preprint_notice_or_search(name, tmp_path, monkeypatch, capsys):
 
 @pytest.mark.parametrize("name", PREPRINTS)
 def test_preprint_is_reported_and_searched(name, tmp_path, monkeypatch, capsys):
-    code, issues, searches = _run(tmp_path, monkeypatch, capsys, *PREPRINTS[name])
+    entry_type, fields, notice = PREPRINTS[name]
+    code, issues, searches = _run(tmp_path, monkeypatch, capsys, entry_type, fields)
     assert (code, searches) == (1, 1)
-    assert issues[0].startswith("arXiv preprint")
+    assert issues[0].startswith(f"{notice} (try")
 
 
 def test_web_entry_given_as_bibtex_is_still_unpublished():
