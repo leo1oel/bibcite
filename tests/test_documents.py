@@ -8,11 +8,14 @@ has no reliable source stays empty and is listed with the places checked.
 
 import json
 import time
+from itertools import product
 
 import httpx
 import pytest
 
 from bibcite import sources
+from bibcite.documents import lookup
+from bibcite.documents.fetch import Fetched
 from bibcite.bibfile import load_bib_file
 from bibcite.cli import main
 from bibcite.documents.evidence import ELSEWHERE, INFERRED, ORIGINAL, Document, Found
@@ -441,6 +444,53 @@ def test_a_paper_without_a_date_takes_the_year_from_the_page_it_names(saved_web)
     look_up(paper)
     year = paper.facts["year"]
     assert (year.value, year.url) == ("2026", PI1_POST)
+
+
+def test_a_linked_paper_fills_only_gaps_and_only_of_the_same_work(monkeypatch):
+    """Intent, from the change request: a page and a PDF fill each other's gaps
+    only when shown to be one work, and a value already read is never changed.
+
+    Every combination of what shows one work, what the page lacks, and what the
+    paper states (not at all, itself, or only as a stand-in)."""
+    saved = (SAMPLES / SavedWeb().files[PI1_PDF]).read_bytes()
+    post = (SAMPLES / SavedWeb().files[PI1_POST]).read_text()
+    facts = ("author", "year")
+    for named_by, printed, lacking, stated in product(
+        ("title", "description", "nothing"),
+        (True, False),
+        product((True, False), repeat=2),
+        product((None, False, True), repeat=2),
+    ):
+        page = read_web_page(PI1_POST, post)
+        page.facts["author"] = Found("Ada Lovelace", "the page", PI1_POST)
+        for name, gap in zip(facts, lacking):
+            if gap:
+                del page.facts[name]
+        if named_by == "title":
+            page.facts["title"] = Found(PI1_TITLE, "the page", PI1_POST)
+        if named_by != "description":
+            page.summaries = []
+        paper = read_pdf(PI1_PDF, saved)
+        paper.website = PI1_POST if printed else ""
+        for name, stand_in in zip(facts, stated):
+            if stand_in is None:
+                del paper.facts[name]
+            else:
+                paper.facts[name].stand_in = stand_in
+        monkeypatch.setattr(lookup, "read_pdf", lambda url, data: paper)
+        search = lookup._Search(page, time.monotonic() + 60)
+        search.pages[PI1_PDF] = Fetched(PI1_PDF, saved)
+        before = {name: found.value for name, found in page.facts.items()}
+
+        lookup._linked_paper(search)
+
+        expected = dict(before)
+        if named_by != "nothing" or printed:
+            for name, gap, stand_in in zip(facts, lacking, stated):
+                if gap and stand_in is False:
+                    expected[name] = paper.facts[name].value
+        after = {name: found.value for name, found in page.facts.items()}
+        assert after == expected, (named_by, printed, lacking, stated)
 
 
 # --- a PDF the caller has downloaded already -------------------------------------
