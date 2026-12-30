@@ -210,6 +210,22 @@ def _record_title(record: dict, shown: list[str]) -> str:
     return ""
 
 
+def _draws_no_text(page: _Page) -> bool:
+    """A page whose words only appear once a browser has run its scripts."""
+    if not any(page.root.find_all("script")):
+        return False
+    shown = 0
+    for block in page.blocks:
+        if any(n.tag in {"head", "title"} for n in [block.node, *block.node.ancestors()]):
+            continue
+        shown += len(block.text)
+        # Stopping early matters: on a page of unclosed elements each block is
+        # deeper than the last.
+        if shown >= 100:
+            return False
+    return True
+
+
 def _read_title(page: _Page) -> Found | None:
     headings = _headings(page)
     head = next(
@@ -530,7 +546,23 @@ def _only_time_element(page: _Page) -> Found | None:
     return None
 
 
+def _arxiv_copy_year(page: _Page) -> Found | None:
+    """A copy of an arXiv record, such as alphaXiv's, dates itself by the
+    latest version; the work is from the year of its first, which opens the id."""
+    _, stated = page.meta("citation_arxiv_id")
+    m = re.fullmatch(r"(\d{2})(?:0[1-9]|1[0-2])\.\d{4,5}", re.sub(r"v\d+$", "", stated))
+    if not m or m.group(0) not in urlsplit(page.url).path:
+        return None
+    return Found(
+        "20" + m.group(1), "arXiv id in the page's own address", page.url, INFERRED,
+        quote=m.group(0),
+    )
+
+
 def _read_year(page: _Page, own: dict | None) -> Found | None:
+    copy = _arxiv_copy_year(page)
+    if copy:
+        return copy
     scholarly = (
         "citation_publication_date",
         "citation_date",
@@ -596,6 +628,15 @@ def read_web_page(url: str, text: str) -> Document:
     document = Document(url=url)
     page.site = _read_site(page)
     title = _read_title(page)
+    if title and title.source == "<title> tag" and _draws_no_text(page):
+        # Such a title is the one the site gives every page of the app.
+        document.note(
+            ("title",),
+            "<title> tag",
+            f"“{title.value}”, on a page that shows no text without running scripts",
+            url,
+        )
+        title = None
     page.titles = [t for t in [title.value if title else "", *_headings(page)] if t]
     document.fill("title", title)
     printed = _visible_source(root)

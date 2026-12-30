@@ -59,6 +59,8 @@ For batch commands, inspect every item in `results` because one failed query doe
 
 Run `bibcite add refs.bib <address>` with the address alone.
 `bibcite` reads the document and then looks for what it leaves out in public pages, so do not search first or prepare the fields yourself.
+If the site refuses `bibcite` and you have the PDF as a file, add `--pdf <file>` to the same command: the copy is read in place of the download, and the entry still cites the address.
+
 Then read three keys of the JSON result:
 
 1. `missing` lists which of title, author, and year have no reliable source.

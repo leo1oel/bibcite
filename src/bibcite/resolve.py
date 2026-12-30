@@ -287,9 +287,9 @@ def _web_entry(document: Document) -> dict:
     return {name: value for name, value in entry.items() if value}
 
 
-def _cite_document(url: str) -> Resolved:
+def _cite_document(url: str, pdf: bytes | None = None) -> Resolved:
     try:
-        document = read_document(url)
+        document = read_document(url, pdf)
     except PageUnreadable as e:
         raise NotFound(
             f"could not read {url}: {e} — cite it with --bibtex, or use its DOI if it has one"
@@ -341,9 +341,17 @@ def _from_match(
     )
 
 
-def resolve(query: str, require_published: bool = False) -> Resolved:
+def resolve(
+    query: str, require_published: bool = False, pdf: bytes | None = None
+) -> Resolved:
+    """``pdf`` is a downloaded copy of the PDF at the address in ``query``."""
     kind, value = classify(query)
     _log(f"[bibcite] query understood as {kind}: {value}")
+
+    if pdf is not None and kind != "webpage":
+        raise ValueError(
+            f"a downloaded PDF goes with its web address, and this query is read as {kind}"
+        )
 
     if kind == "arxiv":
         try:
@@ -390,7 +398,7 @@ def resolve(query: str, require_published: bool = False) -> Resolved:
         return Resolved(_finalize(entry, meta), "arxiv", "", False, check)
 
     if kind == "webpage":
-        return _cite_document(value)
+        return _cite_document(value, pdf)
 
     if kind == "doi":
         if BIORXIV_DOI.match(value):

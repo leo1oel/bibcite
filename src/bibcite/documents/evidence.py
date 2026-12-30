@@ -74,6 +74,8 @@ class Document:
     # arXiv ids of work the document cites, oldest first: it is no older than
     # the last of them.
     cited_arxiv: list[str] = field(default_factory=list)
+    # The address a PDF prints as the website of its work.
+    website: str = ""
 
     def value(self, name: str) -> str:
         found = self.facts.get(name) or self.extras.get(name)

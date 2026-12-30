@@ -133,6 +133,34 @@ def _arxiv_record(search: _Search) -> None:
             document.facts[name] = Found(value, place, address, ELSEWHERE)
 
 
+# --- the website a PDF names -------------------------------------------------
+
+
+def _named_website(search: _Search) -> None:
+    """The page a PDF prints as its website speaks for the file only when it
+    links the file and bears its title."""
+    document = search.document
+    address = document.website
+    if not address or "author" not in search.wanted:
+        return
+    place = "the website the PDF names"
+    fetched = search.get(address, place)
+    if fetched is None or fetched.is_pdf:
+        return
+    page = read_web_page(address, fetched.text)
+    linked = any(address_key(link.url) == address_key(document.url) for link in page.links)
+    if not linked or not search.names_document(page.value("title")):
+        search.note(place, "does not present this file", address)
+        return
+    for name in search.wanted:
+        found = page.facts.get(name)
+        if found and not found.stand_in:
+            source = f"the website the PDF names, “{page.value('title')}”: {found.source}"
+            search.fill(name, found.value, source, address, found.quote)
+    if "author" in search.wanted:
+        search.note(place, "names no author", address)
+
+
 # --- the site's feed ---------------------------------------------------------
 
 
@@ -494,7 +522,7 @@ def look_up(document: Document) -> None:
         if author and author.stand_in and document.feeds:
             _feed(search)
         return
-    for step in (_feed, _listing, _announcement, _dated_records):
+    for step in (_named_website, _feed, _listing, _announcement, _dated_records):
         step(search)
         if not document.missing:
             return

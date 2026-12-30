@@ -73,7 +73,7 @@ def test_adding_an_address_again_loses_nothing(monkeypatch, capsys, tmp_path):
             f"@misc{{mine,\n{lines}  url = {{{ADDRESS}/}},\n  note = {{Read twice}},\n"
             "  keywords = {evals}\n}\n"
         )
-        monkeypatch.setattr(resolve, "read_document", lambda url: page(author, year))
+        monkeypatch.setattr(resolve, "read_document", lambda url, pdf: page(author, year))
         options = ["--replace"] if replace else []
         code = main(["add", "--no-tidy", str(path), ADDRESS, *options])
         report = json.loads(capsys.readouterr().out)
