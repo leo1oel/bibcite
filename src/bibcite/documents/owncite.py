@@ -4,6 +4,7 @@ import re
 from datetime import date
 
 from ..bibfile import entry_arxiv_id
+from ..normalize import closing_brace
 from .names import plain_key
 
 _TYPES = (
@@ -15,20 +16,6 @@ _FIELD = re.compile(r"([A-Za-z][\w-]*)\s*=\s*")
 _LONGEST_ENTRY = 30_000
 
 
-def _closing(text: str, start: int, limit: int) -> int:
-    """Index of the brace that closes the one at ``start``, or -1."""
-    depth = 0
-    for i in range(start, min(len(text), limit)):
-        c = text[i]
-        if c == "{":
-            depth += 1
-        elif c == "}":
-            depth -= 1
-            if depth == 0:
-                return i
-    return -1
-
-
 def _fields(body: str) -> dict[str, str]:
     """Fields of one entry, read leniently: a printed citation loses commas
     and gains line breaks that a strict parser rejects."""
@@ -37,7 +24,7 @@ def _fields(body: str) -> dict[str, str]:
     while m := _FIELD.search(body, pos):
         start = m.end()
         if body[start : start + 1] == "{":
-            end = _closing(body, start, len(body))
+            end = closing_brace(body, start, len(body))
             if end < 0:
                 break
             value, pos = body[start + 1 : end], end + 1
@@ -59,7 +46,7 @@ def find_bibtex(text: str) -> list[dict[str, str]]:
     pos = 0
     while m := _ENTRY.search(text, pos):
         opening = m.end() - 1
-        end = _closing(text, opening, opening + _LONGEST_ENTRY)
+        end = closing_brace(text, opening, opening + _LONGEST_ENTRY)
         if end < 0:
             pos = m.end()
             continue

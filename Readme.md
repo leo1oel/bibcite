@@ -145,7 +145,7 @@ The JSON result says where each value comes from and what is left to do (shorten
 ```json
 {
   "action": "added",
-  "key": "ai2026frontier",
+  "key": "microsoftai2026frontier",
   "missing": [],
   "conflicts": [],
   "evidence": {
