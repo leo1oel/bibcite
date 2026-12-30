@@ -272,6 +272,9 @@ They should never modify `.bib` entries directly because doing so bypasses dedup
 
 ## Development
 
+The package version comes from the Git release tag, so GitHub's "Source code" archives cannot be installed directly.
+Install from PyPI or from a Git clone.
+
 ```bash
 git clone https://github.com/leo1oel/bibcite.git
 cd bibcite

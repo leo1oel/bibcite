@@ -24,20 +24,15 @@ jobs:
       - name: Check out the release
         uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10 # v6
         with:
-          ref: ${{ env.RELEASE_TAG }}
+          # A short name would pick a branch of the same name over the tag.
+          ref: refs/tags/${{ env.RELEASE_TAG }}
+          # The package version comes from the tags.
+          fetch-depth: 0
 
       - name: Install uv and Python
         uses: astral-sh/setup-uv@08807647e7069bb48b6ef5acd8ec9567f424441b # v8.1.0
         with:
           python-version: "3.13"
-
-      - name: Verify the release tag matches the package version
-        run: |
-          package_version="$(uv version --short)"
-          if [ "${RELEASE_TAG}" != "v${package_version}" ]; then
-            echo "Release tag ${RELEASE_TAG} does not match package version ${package_version}."
-            exit 1
-          fi
 
       - name: Install dependencies
         run: uv sync --frozen --all-groups
@@ -53,6 +48,21 @@ jobs:
 
       - name: Smoke-test the wheel
         run: uvx --from dist/*.whl bibcite --help
+
+      - name: Verify the release tag matches the built packages
+        run: |
+          version="${RELEASE_TAG#v}"
+          reported="$(uvx --from dist/*.whl python -c 'import bibcite; print(bibcite.__version__)')"
+          # The upload takes every non-hidden file in dist/, so no other may be there.
+          set -- dist/*
+          if [ "${RELEASE_TAG}" != "v${version}" ] ||
+            [ "$#" -ne 2 ] ||
+            [ ! -f "dist/bibcite_cli-${version}-py3-none-any.whl" ] ||
+            [ ! -f "dist/bibcite_cli-${version}.tar.gz" ] ||
+            [ "${reported}" != "${version}" ]; then
+            echo "Release tag ${RELEASE_TAG} does not match the built packages ($(ls dist | xargs)), which report ${reported}."
+            exit 1
+          fi
 
       - name: Upload distributions
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7
