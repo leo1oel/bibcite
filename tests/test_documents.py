@@ -8,6 +8,7 @@ has no reliable source stays empty and is listed with the places checked.
 
 import json
 import time
+from copy import deepcopy
 from itertools import product
 
 import httpx
@@ -18,7 +19,7 @@ from bibcite.documents import lookup
 from bibcite.documents.fetch import Fetched
 from bibcite.bibfile import load_bib_file
 from bibcite.cli import main
-from bibcite.documents.evidence import ELSEWHERE, INFERRED, ORIGINAL, Document, Found
+from bibcite.documents.evidence import ELSEWHERE, INFERRED, ORIGINAL, Document, Found, Link
 from bibcite.documents.lookup import look_up
 from bibcite.documents.pdf import read_pdf
 from bibcite.documents.webpage import read_web_page
@@ -446,51 +447,91 @@ def test_a_paper_without_a_date_takes_the_year_from_the_page_it_names(saved_web)
     assert (year.value, year.url) == ("2026", PI1_POST)
 
 
-def test_a_linked_paper_fills_only_gaps_and_only_of_the_same_work(monkeypatch):
-    """Intent, from the change request: a page and a PDF fill each other's gaps
-    only when shown to be one work, and a value already read is never changed.
+def test_a_report_without_an_author_takes_it_from_the_page_that_announces_it(saved_web):
+    # Intent: the announcement step fills whichever of author and year is
+    # missing, not the year alone.
+    report = read_pdf(FRONTIER, (SAMPLES / saved_web.files[FRONTIER]).read_bytes())
+    del report.facts["author"]
+    look_up(report)
+    announced = "https://microsoft.ai/news/frontier-pre-training-at-microsoft-ai/"
+    author, year = report.facts["author"], report.facts["year"]
+    assert (author.value, author.url) == ("{The Microsoft AI Team}", announced)
+    assert (year.value, year.url) == ("2026", announced)
 
-    Every combination of what shows one work, what the page lacks, and what the
-    paper states (not at all, itself, or only as a stand-in)."""
+
+@pytest.mark.parametrize("step", ["_named_website", "_linked_paper", "_announcement"])
+def test_a_page_and_its_pdf_fill_only_gaps_and_only_of_the_same_work(monkeypatch, step):
+    """Intent, from the change requests: a page and a PDF fill each other's gaps
+    only when shown to be one work, by the same judgment at every step, and a
+    value already read is never changed. An address alone shows nothing, except
+    that a paper may name the page that the caller asked about.
+
+    Every combination of how the page names the work, whether it links the file,
+    whether the file prints its address, what is missing, and what the other
+    side states (not at all, itself, or only as a stand-in)."""
     saved = (SAMPLES / SavedWeb().files[PI1_PDF]).read_bytes()
     post = (SAMPLES / SavedWeb().files[PI1_POST]).read_text()
+    # The announcement step picks pages from the sitemap by their address.
+    address = PI1_POST
+    if step == "_announcement":
+        address = f"https://www.pi.website/blog/{PI1_TITLE.lower().replace(' ', '-')}"
     facts = ("author", "year")
-    for named_by, printed, lacking, stated in product(
-        ("title", "description", "nothing"),
+    read_page, read_paper = read_web_page(address, post), read_pdf(PI1_PDF, saved)
+    for named_by, linked, printed, lacking, stated in product(
+        ("title", "announcing title", "description", "nothing"),
+        (True, False),
         (True, False),
         product((True, False), repeat=2),
         product((None, False, True), repeat=2),
     ):
-        page = read_web_page(PI1_POST, post)
-        page.facts["author"] = Found("Ada Lovelace", "the page", PI1_POST)
-        for name, gap in zip(facts, lacking):
-            if gap:
-                del page.facts[name]
+        page = deepcopy(read_page)
         if named_by == "title":
-            page.facts["title"] = Found(PI1_TITLE, "the page", PI1_POST)
+            page.facts["title"] = Found(PI1_TITLE, "the page", address)
+        if named_by == "announcing title":
+            page.facts["title"] = Found(f"Introducing {PI1_TITLE}", "the page", address)
         if named_by != "description":
             page.summaries = []
-        paper = read_pdf(PI1_PDF, saved)
-        paper.website = PI1_POST if printed else ""
-        for name, stand_in in zip(facts, stated):
+        page.links = [Link(PI1_PDF)] if linked else []
+        paper = deepcopy(read_paper)
+        paper.website = address if printed else ""
+        target, other = (page, paper) if step == "_linked_paper" else (paper, page)
+        target.facts["author"] = Found("Ada Lovelace", "typed")
+        target.facts["year"] = Found("1999", "typed")
+        other.facts["author"] = Found("{Physical Intelligence}", "the other side")
+        for name, gap, stand_in in zip(facts, lacking, stated):
+            if gap:
+                del target.facts[name]
             if stand_in is None:
-                del paper.facts[name]
+                del other.facts[name]
             else:
-                paper.facts[name].stand_in = stand_in
+                other.facts[name].stand_in = stand_in
         monkeypatch.setattr(lookup, "read_pdf", lambda url, data: paper)
-        search = lookup._Search(page, time.monotonic() + 60)
+        monkeypatch.setattr(lookup, "read_web_page", lambda url, text: page)
+        search = lookup._Search(target, time.monotonic() + 60)
         search.pages[PI1_PDF] = Fetched(PI1_PDF, saved)
-        before = {name: found.value for name, found in page.facts.items()}
+        search.pages[address] = Fetched(address, post.encode())
+        search.pages["https://www.pi.website/robots.txt"] = None
+        search.pages["https://www.pi.website/sitemap.xml"] = Fetched(
+            "https://www.pi.website/sitemap.xml",
+            f"<urlset><url><loc>{address}</loc></url></urlset>".encode(),
+        )
+        before = {name: found.value for name, found in target.facts.items()}
 
-        lookup._linked_paper(search)
+        getattr(lookup, step)(search)
 
+        same_work = linked and named_by != "nothing"
+        if step == "_named_website":
+            # Without a printed address this step has no page to open.
+            same_work = same_work and printed
+        if step == "_linked_paper":
+            same_work = linked and (named_by != "nothing" or printed)
         expected = dict(before)
-        if named_by != "nothing" or printed:
+        if same_work:
             for name, gap, stand_in in zip(facts, lacking, stated):
                 if gap and stand_in is False:
-                    expected[name] = paper.facts[name].value
-        after = {name: found.value for name, found in page.facts.items()}
-        assert after == expected, (named_by, printed, lacking, stated)
+                    expected[name] = other.facts[name].value
+        after = {name: found.value for name, found in target.facts.items()}
+        assert after == expected, (named_by, linked, printed, lacking, stated)
 
 
 # --- a PDF the caller has downloaded already -------------------------------------
