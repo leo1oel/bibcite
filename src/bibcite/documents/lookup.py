@@ -100,16 +100,16 @@ class _Search:
             del self.document.facts[name]
         self.document.fill(name, Found(value, source, url, ELSEWHERE, words[:200]))
 
-    def names_document(self, title: str) -> bool:
-        """Whether a title is this document's, or announces it by name:
-        "Introducing MAI-Thinking-1" for "MAI-Thinking-1: Building a ..."."""
-        own = self.document.value("title")
-        head = plain_key(own.split(":", 1)[0])
-        return bool(own) and (
-            same_title(title, own)
-            or companion_title(title, own)
-            or (len(head) >= 8 and head in plain_key(title))
-        )
+
+def _names(title: str, own: str) -> bool:
+    """Whether a title is ``own``, or announces it by name:
+    "Introducing MAI-Thinking-1" for "MAI-Thinking-1: Building a ..."."""
+    head = plain_key(own.split(":", 1)[0])
+    return bool(own) and (
+        same_title(title, own)
+        or companion_title(title, own)
+        or (len(head) >= 8 and head in plain_key(title))
+    )
 
 
 # --- the record of an arXiv paper --------------------------------------------
@@ -143,11 +143,16 @@ def _arxiv_record(search: _Search) -> None:
 # --- a paper and the page that presents it ------------------------------------
 
 
-def _describes(page: Document, paper: Document) -> bool:
-    """Whether a page gives the paper's title as its own title or one-line
-    description."""
+def _presents(page: Document, paper: Document) -> bool:
+    """Whether a page is about the very work of a PDF: it links the file, and
+    its title names the paper or one of its one-line descriptions is the
+    paper's title. A printed address does not show this: a home page can be
+    named by a PDF and link many others."""
     title = paper.value("title")
-    return any(same_title(title, said) for said in (page.value("title"), *page.summaries))
+    return any(address_key(link.url) == address_key(paper.url) for link in page.links) and (
+        _names(page.value("title"), title)
+        or any(same_title(title, said) for said in page.summaries)
+    )
 
 
 def _take(search: _Search, other: Document, source: str, url: str) -> None:
@@ -160,8 +165,7 @@ def _take(search: _Search, other: Document, source: str, url: str) -> None:
 
 
 def _named_website(search: _Search) -> None:
-    """The page a PDF prints as its website speaks for the file only when it
-    links the file and bears its title."""
+    """The page a PDF prints as its website."""
     document = search.document
     address = document.website
     if not address:
@@ -171,9 +175,7 @@ def _named_website(search: _Search) -> None:
     if fetched is None or fetched.is_pdf:
         return
     page = read_web_page(address, fetched.text)
-    linked = any(address_key(link.url) == address_key(document.url) for link in page.links)
-    titled = search.names_document(page.value("title")) or _describes(page, document)
-    if not linked or not titled:
+    if not _presents(page, document):
         search.note(place, "does not present this file", address)
         return
     _take(search, page, place, address)
@@ -182,8 +184,9 @@ def _named_website(search: _Search) -> None:
 
 
 def _linked_paper(search: _Search) -> None:
-    """The paper a page links on its own site, when its title is what the page
-    calls itself or it prints the page as its website."""
+    """The paper a page links on its own site. Here the paper printing the
+    page as its website also shows one work: the page links the file, and the
+    file names that very page back."""
     document = search.document
     if document.kind != "web page":
         return
@@ -205,7 +208,7 @@ def _linked_paper(search: _Search) -> None:
             search.note(place, "could not be read", address)
             continue
         if not (
-            _describes(document, paper)
+            _presents(document, paper)
             or address_key(paper.website) == address_key(document.url)
         ):
             search.note(place, "is not shown to be the same work", address)
@@ -331,7 +334,7 @@ def _publishing_post(search: _Search, item: _Item, root: Node) -> None:
     posted = _iso(item.date)
     if posted:
         search.not_after.append((posted, f"published in the post “{item.title}”", url))
-        if search.names_document(item.title):
+        if _names(item.title, search.document.value("title")):
             search.fill("year", posted[:4], f"date of {source}", url, item.date)
         elif "year" in search.wanted:
             search.document.clue("year", f"{source} is dated {posted}, which may be later: {url}")
@@ -436,7 +439,7 @@ def _announcement(search: _Search) -> None:
     """The site's page that presents a file and links it."""
     document = search.document
     title = document.value("title")
-    if document.kind != "PDF" or not title or "year" not in search.wanted:
+    if document.kind != "PDF" or not title:
         return
     place = "the site's pages about this title (from its sitemap)"
     words = {w for w in re.findall(r"[^\W_]+", title.lower()) if len(w) > 2 or w.isdigit()}
@@ -452,13 +455,13 @@ def _announcement(search: _Search) -> None:
         if fetched is None or fetched.is_pdf:
             continue
         page = read_web_page(address, fetched.text)
-        year = page.facts.get("year")
-        links = any(address_key(link.url) == address_key(document.url) for link in page.links)
-        if links and year and search.names_document(page.value("title")):
-            source = f"the page that announces it, “{page.value('title')}”: {year.source}"
-            search.fill("year", year.value, source, address, year.quote)
+        if not _presents(page, document):
+            search.note(place, "does not present this file", address)
+            continue
+        _take(search, page, "the page that announces it", address)
+        if not search.wanted:
             return
-        search.note(place, "does not link this file" if not links else "gives no date", address)
+        search.note(place, f"gives no {' or '.join(search.wanted)}", address)
     if not ranked:
         search.note(place, "no page by that name", urljoin(document.url, "/"))
 
