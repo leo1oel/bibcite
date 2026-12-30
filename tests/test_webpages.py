@@ -47,6 +47,39 @@ def test_a_page_with_no_byline_is_attributed_to_its_site():
     assert entry["author"] == "{Example}"
 
 
+# Seen adding real sources, 2026-12: this page was cited with no year. Cut from
+# the page as served.
+def test_a_date_declared_as_microdata_gives_the_year():
+    page = read(
+        '<title>Taming Reward Seeking in Inkling 2 Small and Mini - Thinking Machines Lab</title>'
+        '<meta itemprop="name" content="Taming Reward Seeking in Inkling 2 Small and Mini">'
+        '<meta itemprop="datePublished" content="2026-12-23T00:00:00+00:00">'
+        '<meta itemprop="dateModified" content="2026-12-23T15:32:45-08:00">',
+        "https://thinkingmachines.ai/blog/taming-reward-seeking/",
+    )
+    assert page.value("year") == "2026"
+
+
+# Seen adding real sources, 2026-12: this page was cited with no author. Cut from
+# the page as served.
+def test_the_authors_of_a_social_media_posting_record_are_read():
+    page = read(
+        r"""<title>Agentic RL: Token-In, Token-Out Done Right</title>
+        <script type="application/ld+json">{
+          "@context": "https:\/\/schema.org",
+          "@type": "SocialMediaPosting",
+          "url": "https:\/\/huggingface.co\/blog\/huggingface\/tito",
+          "headline": "Agentic RL: Token-In, Token-Out Done Right",
+          "author": [
+            {"@type": "Person", "name": "Quentin Gallouédec"},
+            {"@type": "Person", "name": "Kashif Rasul"}
+          ]
+        }</script>""",
+        "https://huggingface.co/blog/huggingface/tito",
+    )
+    assert page.value("author") == "Quentin Gallouédec and Kashif Rasul"
+
+
 def test_a_byline_wins_over_the_site():
     entry = _web_entry(
         read(

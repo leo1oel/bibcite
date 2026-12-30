@@ -21,9 +21,34 @@ ENGLISH_STOPWORDS = frozenset(
 )
 
 
+# Latin letters that are letters of their own, so NFKD finds no plain letter and
+# accent in them and the ASCII filter would drop them whole.
+_WHOLE_LETTERS = {
+    "ß": "ss", "ẞ": "SS", "æ": "ae", "Æ": "AE", "œ": "oe", "Œ": "OE",
+    "þ": "th", "Þ": "TH", "ð": "d", "Ð": "D", "ŋ": "ng", "Ŋ": "NG", "ı": "i", "ĸ": "k",
+}
+# Unicode names a struck or hooked letter after its base: ø is
+# "LATIN SMALL LETTER O WITH STROKE", and likewise ł, đ, ħ, ŧ.
+_MARKED_LETTER = re.compile(r"LATIN (SMALL|CAPITAL) LETTER ([A-Z]) WITH ")
+
+
+def _plain_letter(c: str) -> str:
+    if c.isascii():
+        return c
+    if c in _WHOLE_LETTERS:
+        return _WHOLE_LETTERS[c]
+    marked = _MARKED_LETTER.match(unicodedata.name(c, ""))
+    if not marked:
+        return c
+    case, letter = marked.groups()
+    return letter.lower() if case == "SMALL" else letter
+
+
 def fold_ascii(s: str) -> str:
-    """Fold accents/unicode to plain ASCII (é -> e)."""
-    return unicodedata.normalize("NFKD", s).encode("ascii", "ignore").decode()
+    """Spell Latin letters in plain ASCII (é -> e, ø -> o, ß -> ss); drop the
+    rest of what is not ASCII."""
+    decomposed = unicodedata.normalize("NFKD", s)
+    return "".join(map(_plain_letter, decomposed)).encode("ascii", "ignore").decode()
 
 
 def mini_hash(s: str, replace: str = "") -> str:
