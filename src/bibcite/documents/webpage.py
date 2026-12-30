@@ -644,6 +644,11 @@ def read_web_page(url: str, text: str) -> Document:
     document.fill("author", _read_author(page, own, companion))
     document.fill("year", _read_year(page, own))
     document.site = page.site
+    document.summaries = [
+        value
+        for name in ("description", "og:description", "twitter:description")
+        for value in page.meta_all(name)
+    ]
     _read_extras(document, page, own, companion)
 
     document.links = [

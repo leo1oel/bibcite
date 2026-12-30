@@ -70,6 +70,9 @@ class Document:
     # Hints a person can follow, never written into the entry.
     clues: dict[str, list[str]] = field(default_factory=dict)
     links: list[Link] = field(default_factory=list)
+    # A web page's one-line descriptions of itself, which may be the title of
+    # the paper it presents.
+    summaries: list[str] = field(default_factory=list)
     feeds: list[str] = field(default_factory=list)
     # arXiv ids of work the document cites, oldest first: it is no older than
     # the last of them.
