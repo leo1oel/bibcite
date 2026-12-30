@@ -97,7 +97,9 @@ def first_author_last_name(author_field: str) -> str:
 
     Handles both "First Last and ..." and "Last, First and ..." forms.
     """
-    first = re.split(r"\s+and\s+", author_field.strip(), flags=re.I)[0].strip()
+    # "\}*": an "and" closing a braced name splits as it does unbraced, so that
+    # braces never change a key.
+    first = re.split(r"\s+and\}*\s+", author_field.strip(), flags=re.I)[0].strip()
     first = first.strip("{}")
     if "," in first:
         last = first.split(",")[0]
