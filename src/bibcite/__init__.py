@@ -1,3 +1,5 @@
 """bibcite: canonical BibTeX resolution for papers (arXiv id / DOI / title)."""
 
-__version__ = "0.6.0"
+from importlib.metadata import version
+
+__version__ = version("bibcite-cli")
