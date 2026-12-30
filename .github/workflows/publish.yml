@@ -24,7 +24,8 @@ jobs:
       - name: Check out the release
         uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10 # v6
         with:
-          ref: ${{ env.RELEASE_TAG }}
+          # A short name would pick a branch of the same name over the tag.
+          ref: refs/tags/${{ env.RELEASE_TAG }}
           # The package version comes from the tags.
           fetch-depth: 0
 
@@ -52,7 +53,10 @@ jobs:
         run: |
           version="${RELEASE_TAG#v}"
           reported="$(uvx --from dist/*.whl python -c 'import bibcite; print(bibcite.__version__)')"
+          # The upload takes everything in dist/, so nothing else may be there.
+          set -- dist/*
           if [ "${RELEASE_TAG}" != "v${version}" ] ||
+            [ "$#" -ne 2 ] ||
             [ ! -f "dist/bibcite_cli-${version}-py3-none-any.whl" ] ||
             [ ! -f "dist/bibcite_cli-${version}.tar.gz" ] ||
             [ "${reported}" != "${version}" ]; then
