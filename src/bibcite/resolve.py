@@ -11,7 +11,7 @@ from dataclasses import dataclass
 
 from .bibfile import NOISE_FIELDS, clean_publication_fields, parse_bibtex_entry
 from .documents import Document, read_document
-from .documents.names import host_label
+from .documents.names import brace_collectives, host_label
 from .documents.tex import to_tex
 from .normalize import (
     clean_title,
@@ -241,6 +241,8 @@ def _finalize(entry: dict, meta: ArxivMeta | None) -> dict:
             entry["url"] = f"https://doi.org/{entry['doi']}"
     if entry.get("pages"):
         entry["pages"] = fix_pages(entry["pages"])
+    if entry.get("author"):
+        entry["author"] = brace_collectives(entry["author"])
     author = entry.get("author", "") or "anonymous"
     year = entry.get("year", "") or "XXXX"
     entry["ID"] = make_key(author, year, entry.get("title", ""))

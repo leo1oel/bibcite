@@ -25,6 +25,7 @@ from .names import (
     clean_name,
     is_organization,
     is_person,
+    is_site_person,
     names_host,
     people_in_byline,
     plain_key,
@@ -319,10 +320,32 @@ def _people_from_record(value: object) -> tuple[list[str], list[str]]:
     return people, organizations
 
 
+def _declared(page: _Page) -> tuple[frozenset[str], frozenset[str]]:
+    """(organizations, people) the page's structured data names as such."""
+    organizations: set[str] = set()
+    people: set[str] = set()
+    pending: list[object] = list(page.records)
+    while pending:
+        item = pending.pop()
+        if isinstance(item, list):
+            pending += item
+        if not isinstance(item, dict):
+            continue
+        pending += item.values()
+        kind, name = _types(item).lower(), plain_key(_text(item.get("name")))
+        if name and "person" in kind:
+            people.add(name)
+        elif name and "organization" in kind:
+            organizations.add(name)
+    # Some blog templates publish a person's own site as an Organization.
+    return frozenset(organizations - people), frozenset(people)
+
+
 def _found_names(names: Iterable[str], source: str, page: _Page, quote: str = "") -> Found | None:
     unique: list[str] = []
+    organizations = _declared(page)[0]
     for name in names:
-        written = bibtex_name(name, page.site)
+        written = bibtex_name(name, page.site, organizations)
         if name and written not in unique:
             unique.append(written)
     return Found(" and ".join(unique), source, page.url, quote=quote) if unique else None
@@ -452,7 +475,8 @@ def _read_author(page: _Page, own: dict | None, companion: dict | None) -> Found
     if tags:
         return _found_names(tags, "citation_author meta tags", page)
     if own and own.get("author"):
-        return Found(bibtex_authors(own["author"]), OWN_CITATION, page.url)
+        written = bibtex_authors(own["author"], page.site, _declared(page)[0])
+        return Found(written, OWN_CITATION, page.url)
     organizations: list[tuple[list[str], str]] = []
     for record in _own_records(page):
         front = _is_front_matter(record)
@@ -477,7 +501,7 @@ def _read_author(page: _Page, own: dict | None, companion: dict | None) -> Found
         return byline
     if companion and companion.get("author"):
         return Found(
-            bibtex_authors(companion["author"]),
+            bibtex_authors(companion["author"], page.site, _declared(page)[0]),
             "BibTeX on the page for the paper of the same name",
             page.url,
         )
@@ -685,7 +709,7 @@ def _site_as_author(document: Document, page: _Page) -> None:
     document.fill(
         "author",
         Found(
-            owner if is_person(owner) else braced(owner),
+            owner if is_site_person(owner, page.site, _declared(page)[1]) else braced(owner),
             "the site's name; the page names no author",
             page.url,
             stand_in=True,
