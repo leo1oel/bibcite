@@ -53,7 +53,7 @@ jobs:
         run: |
           version="${RELEASE_TAG#v}"
           reported="$(uvx --from dist/*.whl python -c 'import bibcite; print(bibcite.__version__)')"
-          # The upload takes everything in dist/, so nothing else may be there.
+          # The upload takes every non-hidden file in dist/, so no other may be there.
           set -- dist/*
           if [ "${RELEASE_TAG}" != "v${version}" ] ||
             [ "$#" -ne 2 ] ||
