@@ -90,6 +90,7 @@ A result may include `needs_review`: the only source of the published year and v
 Tell the user to check the venue and year before citing, and do not write them yourself.
 An upgrade reports the same case as `unverified_source` and leaves the entry unchanged.
 
+`check` and `upgrade` pass over web pages, reports, books, and theses that name no preprint, so they need no `pubstate`.
 An entry that is intentionally preprint-only can use `pubstate = {preprint}` to mute future `check` and `upgrade` warnings.
 Submit the complete updated entry through `--bibtex` and target its existing key rather than editing the file directly.
 

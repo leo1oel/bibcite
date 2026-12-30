@@ -151,7 +151,7 @@ def _resolve_user_bibtex(text: str) -> Resolved:
     if entry.get("pages"):
         entry["pages"] = fix_pages(entry["pages"])
     bibfile.clean_publication_fields(entry)
-    published = not bibfile.is_preprint(entry)
+    published = bibfile.has_published_venue(entry)
     return Resolved(
         entry,
         "user-bibtex",
@@ -201,7 +201,7 @@ def _local_exists(path: Path, query: str) -> str | None:
         existing = bibfile.find_existing(db, value)
     if existing is None:
         return None
-    if not bibfile.is_preprint(existing):
+    if bibfile.has_published_venue(existing):
         return existing["ID"]
     if existing.get("pubstate", "").strip("{}") == "preprint":
         # Confirmed preprint-only: nothing to upgrade, no reason to go online.
