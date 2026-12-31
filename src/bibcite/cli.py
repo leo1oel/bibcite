@@ -23,6 +23,7 @@ from .resolve import (
     guess_entry_type,
     resolve,
 )
+from .rules import rules
 from .sources import find_published, is_trusted, unverified_note
 from .venues import canonicalize
 
@@ -619,6 +620,12 @@ def cmd_fix(args) -> int:
     return EXIT_ISSUES if not tidied or checked is None or problems else 0
 
 
+def cmd_rules(args) -> int:
+    # ASCII escapes, so that a console or redirect of any encoding can take it.
+    print(json.dumps(rules(), indent=2))
+    return 0
+
+
 # ---------------------------------------------------------------------------
 
 def main(argv=None) -> int:
@@ -686,6 +693,9 @@ def main(argv=None) -> int:
     f.add_argument("file")
     f.add_argument("--no-cache", action="store_true", help="bypass the local match cache")
     f.set_defaults(fn=cmd_fix)
+
+    k = sub.add_parser("rules", help="print the citation key and preprint rules as JSON, for other programs")
+    k.set_defaults(fn=cmd_rules)
 
     args = p.parse_args(argv)
     return args.fn(args)

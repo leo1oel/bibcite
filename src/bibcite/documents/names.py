@@ -4,6 +4,7 @@ import re
 import unicodedata
 from urllib.parse import urlsplit
 
+from ..normalize import AUTHOR_SEPARATOR
 from .tex import to_tex
 
 _ORG_WORDS = frozenset(
@@ -116,17 +117,29 @@ def is_organization(name: str, site: str = "") -> bool:
 
 # Nobody's family name, so safe to act on in an index's list of people, where
 # the wider _ORG_WORDS would brace William Press and George Berkeley.
-_COLLECTIVE = re.compile(
-    r"(?:\b(?i:teams?|labs?|laboratory|collaboration|consortium|contributors|group|"
-    r"organi[sz]ation|committee|foundation|university|institute|inc)|\bAI)\.?$"
+# Two patterns, not one with a scoped (?i:...), which older JavaScript engines
+# cannot compile; rules.py hands both to other programs.
+_TEAM_WORD = re.compile(
+    r"(?:^|[^\w])(?:teams?|labs?|laboratory|collaboration|consortium|contributors|group|"
+    r"organi[sz]ation|committee|foundation|university|institute|inc)\.?$",
+    re.I,
 )
+# "Ai" is a family name, "AI" is not.
+_AI_TEAM = re.compile(r"(?:^|[^\w])AI\.?$")
+
+
+# A brace shows the name is grouped already, a comma that it is "Last, First".
+_NEVER_BRACED_WITH = "{,"
 
 
 def brace_collectives(authors: str) -> str:
     """An index's author field, with the teams and institutions in it braced."""
     return " and ".join(
-        "{" + n + "}" if "{" not in n and "," not in n and _COLLECTIVE.search(n) else n
-        for n in re.split(r"\s+and\s+", authors)
+        "{" + n + "}"
+        if not any(c in n for c in _NEVER_BRACED_WITH)
+        and (_TEAM_WORD.search(n) or _AI_TEAM.search(n))
+        else n
+        for n in re.split(AUTHOR_SEPARATOR, authors)
     )
 
 
