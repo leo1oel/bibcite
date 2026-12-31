@@ -85,6 +85,19 @@ def test_cache_roundtrip(tmp_path, monkeypatch):
     assert cache.get("somekey")["venue"] == "SC"
 
 
+def test_cache_ignores_non_mapping_data(tmp_path, monkeypatch):
+    monkeypatch.setenv("XDG_CACHE_HOME", str(tmp_path))
+    monkeypatch.setattr(cache, "DISABLED", False)
+    path = tmp_path / "bibcite" / "published.json"
+    path.parent.mkdir()
+    path.write_text("[]")
+    assert cache.get("k") is None
+    cache.put("k", {"venue": "SC"})
+    assert cache.get("k") == {"venue": "SC"}
+    path.write_text(f'{{"{cache.NAMESPACE}:k": "invalid"}}')
+    assert cache.get("k") is None
+
+
 def test_cache_disabled(tmp_path, monkeypatch):
     monkeypatch.setenv("XDG_CACHE_HOME", str(tmp_path))
     monkeypatch.setattr(cache, "DISABLED", True)

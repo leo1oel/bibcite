@@ -32,7 +32,8 @@ def _path() -> Path:
 
 def _load() -> dict:
     try:
-        return json.loads(_path().read_text())
+        data = json.loads(_path().read_text())
+        return data if isinstance(data, dict) else {}
     except Exception:
         return {}
 
@@ -40,7 +41,8 @@ def _load() -> dict:
 def get(key: str) -> dict | None:
     if DISABLED or not key:
         return None
-    return _load().get(f"{NAMESPACE}:{key}")
+    record = _load().get(f"{NAMESPACE}:{key}")
+    return record if isinstance(record, dict) else None
 
 
 def put(key: str, value: dict):
