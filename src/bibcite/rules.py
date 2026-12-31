@@ -25,7 +25,7 @@ _I_VARIANTS = "\u0130\u0131"
 _PATTERN_STEPS = [
     "Patterns are written for Python's re. They use \\w and \\s only inside [...]: before compiling one, put word in place of \\w and space in place of \\s. In JavaScript, compile with the u flag.",
     "(?i:...) ignores case inside that group only.",
-    "Before testing a text against a pattern, drop one newline from its end, if it has one: Python's $ also matches before it. Keep the text itself as it was.",
+    "Python's $ also matches before one final newline. Where $ means only the very end, drop one newline from the end of a text, if it has one, before testing it against a pattern, and keep the text itself as it was. In Python, test the text as it is.",
     "Where case is ignored, first read each character of i_variants as i, as Python does.",
     "Whitespace in the steps below, for splitting and trimming, means the characters in space.",
 ]
@@ -47,7 +47,7 @@ _ORGANIZATION_STEPS = [
 
 _PREPRINT_STEPS = [
     "A text names a preprint server when venue_pattern, ignoring case, matches anywhere in it.",
-    "To decide whether an entry cites a preprint, as check and upgrade do, join its journal, booktitle and howpublished with spaces and remove every match of link_pattern first, so that a link to a server is not read as the venue. The preprint_venue examples answer this question.",
+    "To ask whether the publication fields of an entry name a server, join its journal, booktitle and howpublished with spaces and remove every match of link_pattern first, so that a link to a server is not read as the venue. The preprint_venue examples answer this question. check and upgrade also count an entry as a preprint by its identifiers, links and type, which this file does not cover.",
     "To clean an entry's fields, test each value as it stands, links included: when journal or booktitle is set and names no server, drop a howpublished that names one, unless pubstate is preprint.",
 ]
 
@@ -77,6 +77,7 @@ _EXAMPLES = {
         ("William Press and George Berkeley", "William Press and George Berkeley"),
         ("Google, Inc.", "Google, Inc."),
         ("Gemini Team\n", "{Gemini Team\n}"),
+        ("Gemini Team\n\n", "Gemini Team\n\n"),
         ("M\u00e9AI and Ada Lovelace", "M\u00e9AI and Ada Lovelace"),
     ],
     # (venue, names a preprint server)

@@ -35,7 +35,8 @@ class Reader:
         """The text as a pattern is tested against it."""
         if ignoring_case:
             text = text.translate({ord(c): "i" for c in self.patterns["i_variants"]})
-        return text.removesuffix("\n")
+        # Python's $ already passes over a final newline, so none is dropped.
+        return text
 
     def split(self, pattern, text, flags=0):
         return self.compiled(pattern, flags).split(text)
