@@ -126,6 +126,8 @@ def test_the_file_states_what_pythons_classes_hold(document):
     letters_and_numbers = [c for c in every if c == "_" or unicodedata.category(c)[0] in "LN"]
     assert re.findall(r"[\w]", every) == letters_and_numbers
     assert re.findall(f"[{document['patterns']['space']}]", every) == re.findall(r"[\s]", every)
+    read_as_i = [c for c in every if c not in "iI" and re.fullmatch("i", c, re.I)]
+    assert read_as_i == list(document["patterns"]["i_variants"])
 
 
 # Asked for: a reader gets bibcite's answers. Every character, at each place
