@@ -19,6 +19,8 @@ from .normalize import (
     fix_author_caps,
     fix_pages,
     make_key,
+    NO_AUTHOR,
+    NO_YEAR,
 )
 from .sources import (
     ArxivMeta,
@@ -243,8 +245,8 @@ def _finalize(entry: dict, meta: ArxivMeta | None) -> dict:
         entry["pages"] = fix_pages(entry["pages"])
     if entry.get("author"):
         entry["author"] = brace_collectives(entry["author"])
-    author = entry.get("author", "") or "anonymous"
-    year = entry.get("year", "") or "XXXX"
+    author = entry.get("author", "") or NO_AUTHOR
+    year = entry.get("year", "") or NO_YEAR
     entry["ID"] = make_key(author, year, entry.get("title", ""))
     entry.pop("__venue", None)
     clean_publication_fields(entry)
@@ -305,7 +307,7 @@ def _cite_document(url: str, pdf: bytes | None = None) -> Resolved:
     entry = _finalize(_web_entry(document), None)
     if not entry.get("author"):
         # The address names the entry, not its author: a key is only a handle.
-        entry["ID"] = make_key(host_label(document.url) or "anonymous", year or "XXXX", title)
+        entry["ID"] = make_key(host_label(document.url) or NO_AUTHOR, year or NO_YEAR, title)
     venue = document.site or host_label(document.url)
     return Resolved(entry, "webpage", venue, False, document=document)
 

@@ -113,6 +113,32 @@ uvx --from bibcite-cli bibcite get "Attention is all you need"
 | `bibcite tidy <file>` | Apply the canonical `bibtex-tidy` formatting rules. |
 | `bibcite fix <file>` | Upgrade preprints, tidy the file, and run the checks in one command. |
 | `bibcite remove <file> <key>` | Remove an entry by citation key. |
+| `bibcite rules` | Print the citation key and preprint rules as JSON, for other programs. |
+
+### Share the rules with another program
+
+A program that has to agree with `bibcite` without running it on each entry can read the rules instead of copying them:
+
+```bash
+uvx --from bibcite-cli==<version> --python 3.13 bibcite rules > bibcite-rules.json
+```
+
+Name an exact version, and a Python version too, because `letters` follows that Python's Unicode database.
+`bibcite rules` first appears in the release after 0.6.16.
+
+The file is one JSON object, written in ASCII:
+
+| Field | Content |
+| --- | --- |
+| `format` | `1`. It changes only when a field changes meaning or goes away. |
+| `bibcite`, `unicode` | The versions that wrote the file. |
+| `citation_key` | `steps` in words, with the `template`, the two author separators, the defaults, `stopwords` and `letters` they name. |
+| `organization` | `steps` for bracing teams in an index's author list, with `separator`, `team_pattern` and `never_braced_with`. |
+| `preprint` | `steps`, `venue_pattern` and `link_pattern`. The patterns use no look-around, so Rust's `regex` compiles them. |
+| `examples` | Inputs and results for `citation_key`, `organization` and `preprint_venue`, to test a reader against. |
+
+The venue table is not repeated in this file.
+It is `bibcite/data/strings.bib` and `bibcite/venues.py` inside the same release's distributions.
 
 ### Cite a web page or PDF
 

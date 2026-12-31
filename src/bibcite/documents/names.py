@@ -4,6 +4,7 @@ import re
 import unicodedata
 from urllib.parse import urlsplit
 
+from ..normalize import AUTHOR_SEPARATOR
 from .tex import to_tex
 
 _ORG_WORDS = frozenset(
@@ -122,11 +123,17 @@ _COLLECTIVE = re.compile(
 )
 
 
+# A brace shows the name is grouped already, a comma that it is "Last, First".
+_NEVER_BRACED_WITH = "{,"
+
+
 def brace_collectives(authors: str) -> str:
     """An index's author field, with the teams and institutions in it braced."""
     return " and ".join(
-        "{" + n + "}" if "{" not in n and "," not in n and _COLLECTIVE.search(n) else n
-        for n in re.split(r"\s+and\s+", authors)
+        "{" + n + "}"
+        if not any(c in n for c in _NEVER_BRACED_WITH) and _COLLECTIVE.search(n)
+        else n
+        for n in re.split(AUTHOR_SEPARATOR, authors)
     )
 
 

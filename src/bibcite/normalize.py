@@ -21,6 +21,15 @@ ENGLISH_STOPWORDS = frozenset(
 )
 
 
+# The parts of a citation key that rules.py also states for other programs.
+# The first parts off the first author. The second also splits at an "and" that
+# closes a braced name, as it does unbraced, so that braced and unbraced entries
+# of one work still match. Both ignore case.
+AUTHOR_SEPARATOR = r"\s+and\s+"
+PERSON_SEPARATOR = r"\s+and\}*\s+"
+NO_AUTHOR, NO_YEAR, NO_NAME, NO_TITLE_WORD = "anonymous", "XXXX", "anon", "paper"
+KEY_TEMPLATE = "{name}{year}{word}"
+
 # Latin letters that are letters of their own, so NFKD finds no plain letter and
 # accent in them and the ASCII filter would drop them whole.
 _WHOLE_LETTERS = {
@@ -89,7 +98,7 @@ def first_significant_word(title: str) -> str:
     meaningful = [w for w in words if w not in ENGLISH_STOPWORDS]
     if meaningful:
         return meaningful[0]
-    return words[0] if words else "paper"
+    return words[0] if words else NO_TITLE_WORD
 
 
 def closing_brace(text: str, start: int, limit: int) -> int:
@@ -111,15 +120,13 @@ def first_author_last_name(author_field: str) -> str:
 
     Handles both "First Last and ..." and "Last, First and ..." forms.
     """
-    # "\}*": an "and" closing a braced name splits as it does unbraced, so that
-    # braced and unbraced entries of one work still match.
-    first = re.split(r"\s+and\}*\s+", author_field.strip(), flags=re.I)[0].strip()
+    first = re.split(PERSON_SEPARATOR, author_field.strip(), flags=re.I)[0].strip()
     first = first.strip("{}")
     if "," in first:
         last = first.split(",")[0]
     else:
-        last = first.split()[-1] if first.split() else "anon"
-    return mini_hash(last) or "anon"
+        last = first.split()[-1] if first.split() else NO_NAME
+    return mini_hash(last) or NO_NAME
 
 
 def sig_tokens(title: str) -> set[str]:
@@ -131,9 +138,13 @@ def sig_tokens(title: str) -> set[str]:
 
 # Server names match inside longer words (PsyArXiv, SocArXiv). "CoRR" must stand
 # alone and undotted, or it takes in Corrosion Science and "Corr. Sci.".
-_SERVER = r"\w*arxiv|biorxiv|medrxiv|chemrxiv|ssrn|\bcorr\b(?!\.)"
-_PREPRINT_VENUE = re.compile(rf"{_SERVER}|preprint", re.I)
-_SERVER_NAME = re.compile(_SERVER, re.I)
+_SERVERS = r"\w*arxiv|biorxiv|medrxiv|chemrxiv|ssrn"
+# Without look-around, which Rust's regex has none of: rules.py hands this to
+# other programs as it stands.
+PREPRINT_VENUE_PATTERN = rf"{_SERVERS}|preprint|\bcorr\b(?:[^.]|$)"
+_PREPRINT_VENUE = re.compile(PREPRINT_VENUE_PATTERN, re.I)
+# A lookahead here, so that the match is the server's name and nothing after it.
+_SERVER_NAME = re.compile(rf"{_SERVERS}|\bcorr\b(?!\.)", re.I)
 # CoRR is arXiv's computer science listing. A server not listed here, such as
 # PsyArXiv, keeps the spelling the entry uses.
 _SPELLINGS = {
@@ -268,14 +279,14 @@ def make_key(author_field: str, year: str | int, title: str) -> str:
     bibtex-tidy runs with --generate-keys it takes precedence; this is the
     fallback/default key.
     """
-    first = re.split(r"\s+and\s+", author_field.strip(), flags=re.I)[0]
+    first = re.split(AUTHOR_SEPARATOR, author_field.strip(), flags=re.I)[0]
     # One braced group is an organization and is spelled whole. Apps that key a
     # supplied entry without bibcite use this same test for "one group"; a looser
     # or stricter one would give one paper two keys.
     # Matching entries still goes by first_author_last_name: a file may hold the
     # same organization unbraced.
     if first.startswith("{") and closing_brace(first, 0, len(first)) == len(first) - 1:
-        name = mini_hash(first) or "anon"
+        name = mini_hash(first) or NO_NAME
     else:
         name = first_author_last_name(author_field)
-    return f"{name}{year}{first_significant_word(title)}"
+    return KEY_TEMPLATE.format(name=name, year=year, word=first_significant_word(title))
