@@ -24,7 +24,6 @@ _SPACE = r"\t-\r\x1c-\x20\x85\xa0\u1680\u2000-\u200a\u2028\u2029\u202f\u205f\u30
 _I_VARIANTS = "\u0130\u0131"
 _PATTERN_STEPS = [
     "Patterns are written for Python's re. They use \\w and \\s only inside [...]: before compiling one, put word in place of \\w and space in place of \\s. In JavaScript, compile with the u flag.",
-    "(?i:...) ignores case inside that group only.",
     "Python's $ also matches before one final newline. Where $ means only the very end, drop one newline from the end of a text, if it has one, before testing it against a pattern, and keep the text itself as it was. In Python, test the text as it is.",
     "Where case is ignored, first read each character of i_variants as i, as Python does.",
     "Whitespace in the steps below, for splitting and trimming, means the characters in space.",
@@ -42,7 +41,7 @@ _KEY_STEPS = [
 
 _ORGANIZATION_STEPS = [
     "This applies to an author list from an index such as arXiv, before the citation key is made. It does not apply to an entry somebody wrote.",
-    "Split the authors at separator, matching case. Wrap a part in braces when team_pattern matches it and it holds none of the characters in never_braced_with. Join the parts with ' and '.",
+    "Split the authors at separator, matching case. Wrap a part in braces when team_word_pattern, ignoring case, or ai_pattern, matching case, matches it and it holds none of the characters in never_braced_with. Join the parts with ' and '.",
 ]
 
 _PREPRINT_STEPS = [
@@ -139,7 +138,8 @@ def rules() -> dict:
         "organization": {
             "steps": _ORGANIZATION_STEPS,
             "separator": normalize.AUTHOR_SEPARATOR,
-            "team_pattern": names._COLLECTIVE.pattern,
+            "team_word_pattern": names._TEAM_WORD.pattern,
+            "ai_pattern": names._AI_TEAM.pattern,
             "never_braced_with": names._NEVER_BRACED_WITH,
         },
         "preprint": {

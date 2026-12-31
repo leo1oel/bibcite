@@ -134,7 +134,7 @@ The file is one JSON object, written in ASCII:
 | `bibcite`, `unicode` | The versions that wrote the file. |
 | `patterns` | `steps` for running the patterns outside Python, with `word`, `space` and `i_variants`. |
 | `citation_key` | `steps` in words, with the `template`, the two author separators, the defaults, `stopwords` and `letters` they name. |
-| `organization` | `steps` for bracing teams in an index's author list, with `separator`, `team_pattern` and `never_braced_with`. |
+| `organization` | `steps` for bracing teams in an index's author list, with `separator`, `team_word_pattern`, `ai_pattern` and `never_braced_with`. |
 | `preprint` | `steps`, `venue_pattern` and `link_pattern`. No pattern in the file uses look-around, so Rust's `regex` compiles them. |
 | `examples` | Inputs and results for `citation_key`, `organization` and `preprint_venue`, to test a reader against. |
 

@@ -117,10 +117,15 @@ def is_organization(name: str, site: str = "") -> bool:
 
 # Nobody's family name, so safe to act on in an index's list of people, where
 # the wider _ORG_WORDS would brace William Press and George Berkeley.
-_COLLECTIVE = re.compile(
-    r"(?:^|[^\w])(?:(?i:teams?|labs?|laboratory|collaboration|consortium|contributors|group|"
-    r"organi[sz]ation|committee|foundation|university|institute|inc)|AI)\.?$"
+# Two patterns, not one with a scoped (?i:...), which older JavaScript engines
+# cannot compile; rules.py hands both to other programs.
+_TEAM_WORD = re.compile(
+    r"(?:^|[^\w])(?:teams?|labs?|laboratory|collaboration|consortium|contributors|group|"
+    r"organi[sz]ation|committee|foundation|university|institute|inc)\.?$",
+    re.I,
 )
+# "Ai" is a family name, "AI" is not.
+_AI_TEAM = re.compile(r"(?:^|[^\w])AI\.?$")
 
 
 # A brace shows the name is grouped already, a comma that it is "Last, First".
@@ -131,7 +136,8 @@ def brace_collectives(authors: str) -> str:
     """An index's author field, with the teams and institutions in it braced."""
     return " and ".join(
         "{" + n + "}"
-        if not any(c in n for c in _NEVER_BRACED_WITH) and _COLLECTIVE.search(n)
+        if not any(c in n for c in _NEVER_BRACED_WITH)
+        and (_TEAM_WORD.search(n) or _AI_TEAM.search(n))
         else n
         for n in re.split(AUTHOR_SEPARATOR, authors)
     )

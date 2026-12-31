@@ -78,7 +78,10 @@ class Reader:
         r = self.organization
         return " and ".join(
             "{" + n + "}"
-            if self.compiled(r["team_pattern"]).search(self.read(n, ignoring_case=True))
+            if (
+                self.compiled(r["team_word_pattern"], re.I).search(self.read(n, ignoring_case=True))
+                or self.compiled(r["ai_pattern"]).search(self.read(n))
+            )
             and not set(n) & set(r["never_braced_with"])
             else n
             for n in self.split(r["separator"], authors)
