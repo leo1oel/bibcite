@@ -118,8 +118,8 @@ def is_organization(name: str, site: str = "") -> bool:
 # Nobody's family name, so safe to act on in an index's list of people, where
 # the wider _ORG_WORDS would brace William Press and George Berkeley.
 _COLLECTIVE = re.compile(
-    r"(?:\b(?i:teams?|labs?|laboratory|collaboration|consortium|contributors|group|"
-    r"organi[sz]ation|committee|foundation|university|institute|inc)|\bAI)\.?$"
+    r"(?:^|[^\w])(?:(?i:teams?|labs?|laboratory|collaboration|consortium|contributors|group|"
+    r"organi[sz]ation|committee|foundation|university|institute|inc)|AI)\.?$"
 )
 
 

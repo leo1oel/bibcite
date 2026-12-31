@@ -25,8 +25,10 @@ ENGLISH_STOPWORDS = frozenset(
 # The first parts off the first author. The second also splits at an "and" that
 # closes a braced name, as it does unbraced, so that braced and unbraced entries
 # of one work still match. Both ignore case.
-AUTHOR_SEPARATOR = r"\s+and\s+"
-PERSON_SEPARATOR = r"\s+and\}*\s+"
+# In a pattern rules.py exports, \w and \s stand only inside [...], so that a
+# reader in a language where they mean something else can put its own list there.
+AUTHOR_SEPARATOR = r"[\s]+and[\s]+"
+PERSON_SEPARATOR = r"[\s]+and\}*[\s]+"
 NO_AUTHOR, NO_YEAR, NO_NAME, NO_TITLE_WORD = "anonymous", "XXXX", "anon", "paper"
 KEY_TEMPLATE = "{name}{year}{word}"
 
@@ -138,13 +140,14 @@ def sig_tokens(title: str) -> set[str]:
 
 # Server names match inside longer words (PsyArXiv, SocArXiv). "CoRR" must stand
 # alone and undotted, or it takes in Corrosion Science and "Corr. Sci.".
-_SERVERS = r"\w*arxiv|biorxiv|medrxiv|chemrxiv|ssrn"
-# Without look-around, which Rust's regex has none of: rules.py hands this to
-# other programs as it stands.
-PREPRINT_VENUE_PATTERN = rf"{_SERVERS}|preprint|\bcorr\b(?:[^.]|$)"
+_OTHER_SERVERS = r"biorxiv|medrxiv|chemrxiv|ssrn"
+# rules.py hands this to other programs, so it has no look-around, which Rust's
+# regex lacks, no \b, which differs between languages, and no leading \w*, which
+# a backtracking engine retries from every letter of a long word.
+PREPRINT_VENUE_PATTERN = rf"arxiv|{_OTHER_SERVERS}|preprint|(?:^|[^\w])corr(?:[^\w.]|$)"
 _PREPRINT_VENUE = re.compile(PREPRINT_VENUE_PATTERN, re.I)
-# A lookahead here, so that the match is the server's name and nothing after it.
-_SERVER_NAME = re.compile(rf"{_SERVERS}|\bcorr\b(?!\.)", re.I)
+# Here the match is the server's whole name and nothing around it.
+_SERVER_NAME = re.compile(rf"\w*arxiv|{_OTHER_SERVERS}|\bcorr\b(?!\.)", re.I)
 # CoRR is arXiv's computer science listing. A server not listed here, such as
 # PsyArXiv, keeps the spelling the entry uses.
 _SPELLINGS = {

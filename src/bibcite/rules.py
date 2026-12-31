@@ -1,9 +1,10 @@
 """The citation key and preprint rules as one JSON document, for programs that
 must agree with bibcite without running it on their entries (``bibcite rules``).
 
-Every list and pattern here is the object bibcite's own code uses. The steps and
-examples are what a reader in another language needs beyond them;
-tests/test_rules.py holds both to what bibcite does.
+The key, team and preprint lists and patterns are the objects bibcite's own code
+uses. The steps and examples are what a reader in another language needs beyond
+them. tests/test_rules.py holds the values and examples to what bibcite does;
+nothing checks the English of the steps.
 """
 
 import sys
@@ -16,6 +17,18 @@ from .documents import names
 # Raised when a field changes meaning or goes away, so that a reader written for
 # the older shape can refuse the file instead of misreading it.
 FORMAT = 1
+
+# What Python's \w, \s and ignored case mean, for engines where they differ.
+_WORD = r"\p{L}\p{N}_"
+_SPACE = r"\t-\r\x1c-\x20\x85\xa0\u1680\u2000-\u200a\u2028\u2029\u202f\u205f\u3000"
+_I_VARIANTS = "\u0130\u0131"
+_PATTERN_STEPS = [
+    "Patterns are written for Python's re. They use \\w and \\s only inside [...]: before compiling one, put word in place of \\w and space in place of \\s. In JavaScript, compile with the u flag.",
+    "(?i:...) ignores case inside that group only.",
+    "Before testing a text against a pattern, drop one newline from its end, if it has one: Python's $ also matches before it. Keep the text itself as it was.",
+    "Where case is ignored, first read each character of i_variants as i, as Python does.",
+    "Whitespace in the steps below, for splitting and trimming, means the characters in space.",
+]
 
 _KEY_STEPS = [
     "Take the field values without their outer braces or quotes. Use missing_author for an empty or absent author and missing_year for an empty or absent year.",
@@ -33,8 +46,9 @@ _ORGANIZATION_STEPS = [
 ]
 
 _PREPRINT_STEPS = [
-    "A venue names a preprint server when venue_pattern, ignoring case, matches anywhere in it.",
-    "In the journal, booktitle and howpublished fields of an entry, first remove every match of link_pattern, so that a link to a server is not read as the venue.",
+    "A text names a preprint server when venue_pattern, ignoring case, matches anywhere in it.",
+    "To decide whether an entry cites a preprint, as check and upgrade do, join its journal, booktitle and howpublished with spaces and remove every match of link_pattern first, so that a link to a server is not read as the venue. The preprint_venue examples answer this question.",
+    "To clean an entry's fields, test each value as it stands, links included: when journal or booktitle is set and names no server, drop a howpublished that names one, unless pubstate is preprint.",
 ]
 
 _EXAMPLES = {
@@ -54,6 +68,7 @@ _EXAMPLES = {
         ("机器之心", "2026", "A Report", "anon2026report"),
         ("Alan Turing", "1950", "To Be or Not to Be", "turing1950to"),
         ("", "", "", "anonymousXXXXpaper"),
+        ("Ada Lovelace\x1cand Alan Turing", "1950", "Notes", "lovelace1950notes"),
     ],
     # (authors as an index lists them, authors as bibcite writes them)
     "organization": [
@@ -61,6 +76,8 @@ _EXAMPLES = {
         ("DeepSeek-AI and Aixin Liu", "{DeepSeek-AI} and Aixin Liu"),
         ("William Press and George Berkeley", "William Press and George Berkeley"),
         ("Google, Inc.", "Google, Inc."),
+        ("Gemini Team\n", "{Gemini Team\n}"),
+        ("M\u00e9AI and Ada Lovelace", "M\u00e9AI and Ada Lovelace"),
     ],
     # (venue, names a preprint server)
     "preprint_venue": [
@@ -73,6 +90,12 @@ _EXAMPLES = {
         ("Corrosion Science", False),
         ("Advances in Neural Information Processing Systems", False),
         (r"\url{https://arxiv.org/abs/1706.03762}", False),
+        ("https://arxiv.org/abs/1706.03762", False),
+        ("https://example.org\x1carXiv", True),
+        ("Corr\u00e9lation", False),
+        ("Corr\u0301", True),
+        ("CoRR\n", True),
+        ("arX\u0131v:1706.03762", True),
     ],
 }
 
@@ -94,6 +117,12 @@ def rules() -> dict:
         "bibcite": __version__,
         # letters can gain entries on a Python with a newer database.
         "unicode": unicodedata.unidata_version,
+        "patterns": {
+            "steps": _PATTERN_STEPS,
+            "word": _WORD,
+            "space": _SPACE,
+            "i_variants": _I_VARIANTS,
+        },
         "citation_key": {
             "steps": _KEY_STEPS,
             "template": normalize.KEY_TEMPLATE,
